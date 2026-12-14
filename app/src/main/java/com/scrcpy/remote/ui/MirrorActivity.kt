@@ -621,6 +621,9 @@ class MirrorActivity : ComponentActivity() {
                             typingLocally = it
                             viewModel.onLocalTypingChanged(it)
                         },
+                        onSyncClipboardOnReturn = {
+                            if (resumed && hasWindowFocus()) viewModel.syncClipboardOnReturn()
+                        },
                         onDisconnect = ::leaveSession,
                     )
                 }
@@ -632,6 +635,7 @@ class MirrorActivity : ComponentActivity() {
         super.onWindowFocusChanged(hasFocus)
         // The system bars reappear after a swipe or an IME interaction; hide them again.
         if (hasFocus && !isInPictureInPictureMode) enterImmersiveMode()
+        if (hasFocus && resumed) viewModel.syncClipboardOnReturn()
         // Another window (split-screen, overlay, dialog) took focus: key UPs will go there, so
         // lift anything held now. Harmless for this app's own dialogs; they never forward keys.
         if (!hasFocus) viewModel.releaseHeldKeys()
@@ -709,6 +713,7 @@ class MirrorActivity : ComponentActivity() {
         super.onResume()
         resumed = true
         if (!isInPictureInPictureMode) restoreFullscreenTools()
+        if (hasWindowFocus()) viewModel.syncClipboardOnReturn()
     }
 
     override fun onPause() {
@@ -868,6 +873,7 @@ private fun MirrorScreen(
     onPickAppToInstall: () -> Unit,
     onSurfaceBound: (SurfaceView, Boolean) -> Unit,
     onLocalTypingChanged: (Boolean) -> Unit,
+    onSyncClipboardOnReturn: () -> Unit = {},
     onDisconnect: () -> Unit,
 ) {
     val state by viewModel.state.collectAsState()
@@ -891,6 +897,7 @@ private fun MirrorScreen(
     var showStreamChoices by rememberSaveable { mutableStateOf(false) }
     val revertibleChoice by viewModel.revertibleChoice.collectAsState()
     val deviceDisplays by viewModel.displays.collectAsState()
+    val virtualDisplayId by viewModel.virtualDisplayId.collectAsState()
     val deviceCameras by viewModel.cameras.collectAsState()
     val cameraTorchOn by viewModel.cameraTorch.collectAsState()
     val notice by viewModel.notice.collectAsState()
@@ -1004,6 +1011,12 @@ private fun MirrorScreen(
     // device's profile or the global default — reaches the session the same way.
     LaunchedEffect(configured.backgroundAudio) {
         viewModel.onBackgroundAudioChanged(configured.backgroundAudio)
+    }
+    LaunchedEffect(configured.clipboardOnReturn) {
+        viewModel.onClipboardOnReturnChanged(configured.clipboardOnReturn)
+    }
+    LaunchedEffect(connected?.sessionGeneration, configured.clipboardOnReturn) {
+        if (connected != null && configured.clipboardOnReturn) onSyncClipboardOnReturn()
     }
     fun updateCalibration(value: TouchCalibration?) {
         if (savedDevice != null) {
@@ -1452,7 +1465,7 @@ private fun MirrorScreen(
                 onPickAppToInstall()
             },
             // The page opens on the device and is answered there, through the mirror.
-            onAppPage = if (DeviceAppPages.availableFor(activeSettings)) ({ app, page ->
+            onAppPage = if (DeviceAppPages.availableFor(activeSettings, virtualDisplayId)) ({ app, page ->
                 showApps = false
                 compactRequests++
                 viewModel.openAppPage(app, page)

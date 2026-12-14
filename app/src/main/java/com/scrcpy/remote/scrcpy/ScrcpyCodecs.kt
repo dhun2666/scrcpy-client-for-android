@@ -257,7 +257,7 @@ enum class AudioCodec(val serverValue: String, val label: String, val mimeType: 
 
 /**
  * Where the server takes sound from: every `audio_source` value the bundled servers accept
- * (`com.genymobile.scrcpy.audio.AudioSource` in scrcpy 5.0.1).
+ * (`com.genymobile.scrcpy.audio.AudioSource` in scrcpy 5.1).
  *
  * All sources are available without a server-version gate. [privileged] sources read
  * call audio, which Android normally reserves for system apps, so most devices refuse them; the
@@ -296,7 +296,7 @@ enum class AudioSource(
 /**
  * How the device orients the video it captures.
  *
- * The wire values are the ones `Options.parseCaptureOrientation` accepts in scrcpy 5.0.1: a bare
+ * The wire values are the ones `Options.parseCaptureOrientation` accepts in scrcpy 5.1: a bare
  * `@` locks to whatever orientation the device is in when the session starts, and `@` followed by
  * a rotation locks to that rotation. Without a lock the capture follows the device, which is the
  * default and is simply not sent.

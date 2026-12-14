@@ -62,6 +62,7 @@ class InputForwardingPolicyTest {
         assertFalse(MouseButtonPolicy.consumesKey(connected = false, cameraSession = false, visible = true))
         assertFalse(MouseButtonPolicy.consumesKey(connected = true, cameraSession = true, visible = true))
         assertFalse(MouseButtonPolicy.consumesKey(connected = true, cameraSession = false, visible = false))
+        assertFalse(MouseButtonPolicy.consumesKey(connected = true, cameraSession = false, visible = true, locked = true))
     }
 
     @Test fun thePrimaryButtonStaysAPointerPress() {

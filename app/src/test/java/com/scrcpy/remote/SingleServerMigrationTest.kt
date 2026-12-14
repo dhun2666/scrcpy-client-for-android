@@ -14,7 +14,7 @@ import org.junit.Test
 
 /** Exercise each independent parser, not just registry lookup, against historical selections. */
 class SingleServerMigrationTest {
-    private val historical = listOf("4.1", "5.0", "V4_1", "V5_0", "5.0.1")
+    private val historical = listOf("4.1", "5.0", "5.0.1", "5.1", "V4_1", "V5_0", "V5_1")
 
     @Test fun globalAndSavedDeviceSettingsRetainEverythingExceptTheObsoleteServerSelection() {
         for (token in historical) {
@@ -23,7 +23,7 @@ class SingleServerMigrationTest {
             assertTrue("$token: ${globals.issues}", globals.issues.isEmpty())
             assertEquals(45, globals.value.maxFps)
             assertEquals(AudioSource.MIC_CAMCORDER, globals.value.audioSource)
-            assertEquals("5.0.1", globals.value.toOptions().toServerArgs().first())
+            assertEquals("5.1", globals.value.toOptions().toServerArgs().first())
             val devices = SettingsCodec.decodeDevices("""[{"id":"retained","name":"Tablet","host":"192.0.2.10","port":5555,"isFavorite":true,"mirroringSettings":$settings}]""")
             assertTrue("$token: ${devices.issues}", devices.issues.isEmpty())
             val device = devices.value.single()
@@ -44,7 +44,7 @@ class SingleServerMigrationTest {
             val snapshot = ProfileBackupCodec.decode(raw.toByteArray())
             assertEquals(45, snapshot.settings.maxFps)
             assertEquals(AudioSource.MIC_CAMCORDER, snapshot.settings.audioSource)
-            assertEquals("5.0.1", snapshot.settings.toOptions().toServerArgs().first())
+            assertEquals("5.1", snapshot.settings.toOptions().toServerArgs().first())
             val device = snapshot.devices.single()
             assertEquals("retained", device.id)
             assertEquals(45, device.mirroringSettings?.maxFps)
@@ -63,9 +63,10 @@ class SingleServerMigrationTest {
             val applied = request.applyTo(MirrorSettings())
             assertEquals(45, applied.maxFps)
             assertEquals(AudioSource.MIC_CAMCORDER, applied.audioSource)
-            assertEquals("5.0.1", applied.toOptions().toServerArgs().first())
-            assertTrue(request.toQuery().contains("server=5.0.1"))
+            assertEquals("5.1", applied.toOptions().toServerArgs().first())
+            assertTrue(request.toQuery().contains("server=5.1"))
             assertFalse(request.toQuery().contains("server=4.1"))
+            assertFalse(request.toQuery().contains("server=5.0.1"))
         }
     }
 }

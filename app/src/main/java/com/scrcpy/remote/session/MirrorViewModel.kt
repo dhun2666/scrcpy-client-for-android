@@ -356,6 +356,11 @@ class MirrorViewModel @JvmOverloads constructor(
 
     /** Displays the device reported, loaded on demand. */
     val displays = _displays.asStateFlow()
+
+    private val _virtualDisplayId = kotlinx.coroutines.flow.MutableStateFlow<Int?>(null)
+
+    /** Display id announced by scrcpy for a virtual or adaptive display session, if known. */
+    val virtualDisplayId = _virtualDisplayId.asStateFlow()
     private val _fileTransfer = kotlinx.coroutines.flow.MutableStateFlow(FileTransferState())
 
     /** Progress of a file being sent to the device, if one is in flight. */
@@ -745,6 +750,7 @@ class MirrorViewModel @JvmOverloads constructor(
         _videoFrames.value = VideoFrameStats()
         _videoLatency.value = LatencyStats()
         _audioState.value = AudioState(muted = userMuted)
+        _virtualDisplayId.value = null
         _activeSettings.value = settings
         if (settings.autoReconnect && !monitoringNetwork) {
             connectivity.registerDefaultNetworkCallback(networkCallback)
@@ -777,6 +783,7 @@ class MirrorViewModel @JvmOverloads constructor(
                                 post(token) { publishCheckup(tracker) }
                             },
                             onUserAuthorisation = { startupDeadline.extendBy(USER_AUTHORISATION_EXTRA_MS) },
+                            onVirtualDisplayId = { id -> post(token) { _virtualDisplayId.value = id } },
                             startup = startup,
                             onControlFailure = { error -> post(token) { fail(error) } },
                             onTouchWritten = { message ->
@@ -796,6 +803,7 @@ class MirrorViewModel @JvmOverloads constructor(
                     return@launch
                 }
                 session = acquired
+                acquired.virtualDisplayId?.let { _virtualDisplayId.value = it }
                 tracker.advance(CheckupStage.MEDIA)
                 publishCheckup(tracker)
                 startStreams(acquired, settings, token)
@@ -1166,10 +1174,15 @@ class MirrorViewModel @JvmOverloads constructor(
         if (ClipboardKeys.syncsBeforeForwarding(action, keycode, repeat, metaState,
                 _activeSettings.value?.clipboardAutosync == true, input.state.locked) &&
             ClipboardKeys.phoneClipIsNewer(phoneClipAt(), deviceClipAtMillis)) {
-            // Queued ahead of the key, so the device pastes this phone's clipboard. A clip that is
-            // only a URI is read in the background and may arrive just after it. A newer copy the
-            // device sent while the mirror was hidden stays, and is what the key pastes.
-            pushClipboard(paste = false, readClip)
+            val clip = readClip()
+            val first = clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)
+            if (first != null && first.uri != null && first.text == null) {
+                // A URI-only clip must be read off the main thread; let scrcpy paste once the
+                // stream is read rather than injecting Ctrl+V ahead of the clipboard update.
+                pushClipboard(paste = true) { clip }
+                return true
+            }
+            pushClipboard(paste = false) { clip }
         }
         val sent = send(ControlMessage.InjectKeycode(action, keycode, repeat, metaState))
         return sent
@@ -1187,7 +1200,9 @@ class MirrorViewModel @JvmOverloads constructor(
 
     /** Whether a mouse Back/Forward button press would actually be forwarded by [sendMouseButton]. */
     val forwardsMouseButtons: Boolean
-        get() = MouseButtonPolicy.consumesKey(_state.value is MirrorUiState.Connected, cameraSession, visible)
+        get() = MouseButtonPolicy.consumesKey(
+            _state.value is MirrorUiState.Connected, cameraSession, visible, input.state.locked,
+        )
 
     /**
      * The on-screen draft field has taken or given up the keyboard.
@@ -1388,12 +1403,56 @@ class MirrorViewModel @JvmOverloads constructor(
      * reconnections to the same device, which still holds that copy.
      */
     private var deviceClipAtMillis: Long? = null
+    private var lastObservedPhoneClipAtMillis: Long? = null
 
     private fun receiveClipboard(text: String) {
         deviceClipAtMillis = System.currentTimeMillis()
         if (!visible) return
-        getApplication<Application>().getSystemService(ClipboardManager::class.java)
-            .setPrimaryClip(ClipData.newPlainText("scrcpy", text))
+        val clipboard = getApplication<Application>().getSystemService(ClipboardManager::class.java)
+        clipboard.setPrimaryClip(ClipData.newPlainText("scrcpy", text))
+        clipboard.primaryClipDescription?.timestamp?.takeIf { it > 0L }?.let {
+            lastObservedPhoneClipAtMillis = it
+        }
+    }
+
+    /**
+     * Sends this phone's clipboard to the device on foreground return when opt-in syncing is on,
+     * reading `primaryClip` only when [android.content.ClipDescription] reports a changed, newer,
+     * non-sensitive clip.
+     */
+    fun syncClipboardOnReturn(): Boolean {
+        val clipboard = getApplication<Application>().getSystemService(ClipboardManager::class.java)
+        return syncClipboardOnReturn({ clipboard.primaryClipDescription }) { clipboard.primaryClip }
+    }
+
+    @androidx.annotation.VisibleForTesting
+    internal fun syncClipboardOnReturn(
+        readDescription: () -> android.content.ClipDescription?,
+        readClip: () -> ClipData?,
+    ): Boolean {
+        if (!visible || _state.value !is MirrorUiState.Connected) return false
+        val settings = _activeSettings.value ?: return false
+        if (!settings.clipboardAutosync || !settings.clipboardOnReturn || input.state.locked || cameraSession) {
+            return false
+        }
+        val description = readDescription() ?: return false
+        val clipAt = description.timestamp
+        val sensitive = description.extras?.getBoolean(ClipboardKeys.EXTRA_IS_SENSITIVE, false) == true
+        val sync = ClipboardKeys.shouldSyncOnReturn(
+            autosync = settings.clipboardAutosync,
+            syncOnReturn = settings.clipboardOnReturn,
+            locked = input.state.locked,
+            cameraSession = cameraSession,
+            hasClip = description.mimeTypeCount > 0,
+            isSensitive = sensitive,
+            phoneClipAtMillis = clipAt,
+            lastObservedPhoneClipAtMillis = lastObservedPhoneClipAtMillis,
+            deviceClipAtMillis = deviceClipAtMillis,
+        )
+        if (clipAt > 0L) lastObservedPhoneClipAtMillis = clipAt
+        if (!sync) return false
+        pushClipboard(paste = false, readClip)
+        return true
     }
 
     /**
@@ -2199,7 +2258,10 @@ class MirrorViewModel @JvmOverloads constructor(
             _notice.value = context.getString(R.string.app_pages_need_session)
             return false
         }
-        if (!DeviceAppPages.availableFor(settings)) {
+        val targetDisplayId = DeviceAppPages.targetDisplayId(
+            settings, _virtualDisplayId.value ?: active.virtualDisplayId,
+        )
+        if (targetDisplayId == null) {
             _notice.value = context.getString(R.string.app_pages_unavailable)
             return false
         }
@@ -2207,7 +2269,7 @@ class MirrorViewModel @JvmOverloads constructor(
             if (page == DeviceAppPages.Page.APP_INFO) R.string.app_info_failed else R.string.app_uninstall_failed,
             app.name,
         )
-        val command = DeviceAppPages.command(page, app.packageName, settings.displayId)
+        val command = DeviceAppPages.command(page, app.packageName, targetDisplayId)
         if (command == null) {
             Log.w(TAG, "Refusing $page for a name that is not a package")
             _notice.value = failed
@@ -2862,6 +2924,12 @@ class MirrorViewModel @JvmOverloads constructor(
         applyAudioMute()
     }
 
+    fun onClipboardOnReturnChanged(enabled: Boolean) {
+        val active = _activeSettings.value ?: return
+        if (active.clipboardOnReturn == enabled) return
+        _activeSettings.value = active.copy(clipboardOnReturn = enabled)
+    }
+
     private fun acquireAudioFocus() {        if (!(visible || backgroundSessionEnabled) || userMuted || !_audioState.value.playing) return
         focusGranted = audioFocus.acquire()
         if (!focusGranted) {
@@ -3256,6 +3324,7 @@ class MirrorViewModel @JvmOverloads constructor(
         _encoders.value = DeviceEncodersState()
         _audioEncoders.value = DeviceEncodersState()
         _displays.value = DeviceDisplaysState()
+        _virtualDisplayId.value = null
         _cameras.value = DeviceCamerasState()
         // The light belongs to the session that turned it on; a new one starts dark as far as
         // this client knows, whatever the device is actually doing.

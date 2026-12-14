@@ -26,8 +26,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -57,10 +60,10 @@ fun InsetGroup(
     Column(modifier.fillMaxWidth()) {
         caption?.let {
             Text(
-                it.uppercase(),
+                it.uppercase(LocalLocale.current.platformLocale),
                 // Aligned with the row text inside the card rather than the card edge, so the
                 // caption reads as a heading for those rows rather than floating beside them.
-                Modifier.padding(start = 14.dp, end = InsetGroupPadding, bottom = 7.dp),
+                Modifier.padding(start = 14.dp, end = InsetGroupPadding, bottom = 7.dp).semantics { heading() },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

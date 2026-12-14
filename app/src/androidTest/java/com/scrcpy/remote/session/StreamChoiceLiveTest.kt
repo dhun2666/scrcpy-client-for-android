@@ -45,7 +45,7 @@ class StreamChoiceLiveTest {
             main { model.applyStreamChoice(choice) }
             awaitStream(model, ScrcpyCodecs.VIDEO_H265, ScrcpyCodecs.AUDIO_AAC)
             assertEquals(choice, StreamChoice.of(checkNotNull(model.activeSettings.value)))
-            assertTrue(serverProcesses().toString(), serverProcesses().all { "scrcpy.Server 5.0.1 " in it })
+            assertTrue(serverProcesses().toString(), serverProcesses().all { "scrcpy.Server 5.1 " in it })
             // A switch that worked leaves nothing to go back to.
             await("nothing to go back to once it works") { true.takeIf { model.revertibleChoice.value == null } }
             // Choosing what already runs restarts nothing.

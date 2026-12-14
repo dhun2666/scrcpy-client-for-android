@@ -432,7 +432,7 @@ class DeviceMirroringSettingsTest {
         assertEquals(ScrcpyServerVersion.DEFAULT, older.applyTo(globals).serverVersion)
         assertEquals(ScrcpyServerVersion.DEFAULT,
             DeviceMirroringSettings.from(globals.copy(serverVersion = ScrcpyServerVersion.DEFAULT)).serverVersion)
-        assertEquals("5.0.1", first.copy(mirroringSettings = older).effectiveSettings(globals).toOptions().toServerArgs().first())
+        assertEquals("5.1", first.copy(mirroringSettings = older).effectiveSettings(globals).toOptions().toServerArgs().first())
         // An inheriting device follows the global choice.
         assertEquals(ScrcpyServerVersion.DEFAULT,
             second.effectiveSettings(globals.copy(serverVersion = ScrcpyServerVersion.DEFAULT)).serverVersion)

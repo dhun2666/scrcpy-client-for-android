@@ -16,7 +16,7 @@ import java.util.zip.ZipFile
  * `assets` is the one Genymobile released — [ServerIntegrityTest] covers the mechanism that
  * re-hashes a copy already on a device, not the identity of what is shipped.
  *
- * Only official scrcpy 5.0.1 is bundled. This test independently pins its upstream checksum,
+ * Only official scrcpy 5.1 is bundled. This test independently pins its upstream checksum,
  * size and binary protocol version and rejects extra or obsolete server assets.
  */
 class BundledServerTest {
@@ -81,17 +81,26 @@ class BundledServerTest {
         assertEquals(ScrcpyServerVersion.V5_0, ScrcpyServerVersion.DEFAULT)
         assertEquals(ScrcpyServerVersion.DEFAULT, ScrcpyServerVersion.of("4.1"))
         assertEquals(ScrcpyServerVersion.V5_0, ScrcpyServerVersion.of("5.0.1"))
+        assertEquals(ScrcpyServerVersion.V5_0, ScrcpyServerVersion.of("5.1"))
         assertEquals(null, ScrcpyServerVersion.of("6.0"))
     }
 
-    @Test fun legacyVersionLinksSelectThePatchUpgrade() {
-        assertEquals(listOf("5.0.1"), ScrcpyServerVersion.entries.map { it.version })
-        for (token in listOf("4.1", "5.0", "V4_1", "V5_0", "5.0.1")) {
+    @Test fun legacyVersionLinksSelectTheCurrentServer() {
+        assertEquals(listOf("5.1"), ScrcpyServerVersion.entries.map { it.version })
+        for (token in listOf("4.1", "5.0", "5.0.1", "5.1", "V4_1", "V5_0", "V5_1")) {
             assertEquals(ScrcpyServerVersion.DEFAULT, ScrcpyServerVersion.of(token))
         }
-        assertEquals(ScrcpyServerVersion.DEFAULT, ScrcpyServerVersion.of("5.0"))
-        assertEquals("5.0.1", ScrcpyServerVersion.V5_0.version)
+        assertEquals("5.1", ScrcpyServerVersion.V5_0.version)
         assertEquals("V5_0", ScrcpyServerVersion.V5_0.name)
+    }
+
+    @Test fun theBundledFiveOneServerCarriesVdNameAndDisplayDetailsInDex() {
+        val dex = ZipFile(File(ASSETS, ScrcpyServerVersion.DEFAULT.assetName)).use { zip ->
+            zip.getInputStream(zip.getEntry("classes.dex")).use { it.readBytes() }
+        }
+        val text = String(dex, Charsets.ISO_8859_1)
+        assertTrue(text.contains("vd_name"))
+        assertTrue(text.contains("display info unavailable"))
     }
 
     private fun sha256(bytes: ByteArray) = MessageDigest.getInstance("SHA-256").digest(bytes)
@@ -111,7 +120,7 @@ class BundledServerTest {
          * they are written as one record per release rather than as constants that can drift.
          */
         val RELEASES = mapOf(
-            "5.0.1" to Release("764eb6f79811d5211fe9df341120882ba9994c7a61b897d7bf3fb662e53bc536", 733_930L),
+            "5.1" to Release("7adb82c9634e015df3b34d7eef44a2a0fde4cd2a5d302a886e438e47f15c1739", 734_514L),
         )
     }
 }

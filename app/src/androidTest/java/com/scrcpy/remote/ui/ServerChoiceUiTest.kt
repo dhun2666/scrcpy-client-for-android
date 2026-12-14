@@ -39,12 +39,12 @@ class ServerChoiceUiTest {
 
     @Test fun appInfoNamesOnlyTheCurrentServer() {
         show { AppInfoDialog(onDismiss = {}) }
-        compose.onNodeWithText(text(R.string.app_info_server_value, "5.0.1")).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText(text(R.string.app_info_server_value, "5.1")).performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("scrcpy 4.1", substring = true).assertDoesNotExist()
     }
 
     private fun assertNoServerChoices() {
-        compose.onNode(hasText("scrcpy 5.0.1", substring = true) and isSelectable()).assertDoesNotExist()
+        compose.onNode(hasText("scrcpy 5.1", substring = true) and isSelectable()).assertDoesNotExist()
         compose.onNode(hasText("scrcpy 4.1", substring = true) and isSelectable()).assertDoesNotExist()
         compose.onNodeWithText("scrcpy server", ignoreCase = true).assertDoesNotExist()
     }

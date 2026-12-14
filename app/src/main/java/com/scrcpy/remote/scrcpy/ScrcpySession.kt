@@ -8,6 +8,7 @@ import com.scrcpy.remote.adb.AdbStreamChannel
 import com.scrcpy.remote.adb.AdbSync
 import com.scrcpy.remote.adb.SyncChannel
 import com.scrcpy.remote.session.CheckupStage
+import com.scrcpy.remote.session.DeviceAppPages
 import com.scrcpy.remote.session.StartupResources
 import io.github.muntashirakon.adb.AdbStream
 import java.io.Closeable
@@ -18,6 +19,7 @@ import java.io.InputStream
 import java.io.InterruptedIOException
 import java.security.MessageDigest
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.locks.ReentrantLock
 
 /**
@@ -44,10 +46,14 @@ class ScrcpySession private constructor(
     val targetSdk: Int? = null,
     /** What the server has printed so far; read to explain a refusal in the server's own words. */
     private val serverLog: StringBuilder? = null,
+    private val createdDisplayId: AtomicInteger? = null,
 ) : AutoCloseable {
 
     /** The server's output so far, or empty. */
     fun serverOutput(): String = serverLog?.let { synchronized(it) { it.toString() } }.orEmpty()
+
+    /** Display id announced by scrcpy when it created a virtual or adaptive display, if any. */
+    val virtualDisplayId: Int? get() = createdDisplayId?.get()?.takeIf { it > 0 }
 
     private val closed = AtomicBoolean(false)
     private val serverDeployment = ServerDeployment(server.remotePath, server.sha256)
@@ -608,6 +614,7 @@ class ScrcpySession private constructor(
             onTouchWritten: (ControlMessage.InjectTouchEvent) -> Unit = {},
             onStage: (CheckupStage) -> Unit = {},
             onUserAuthorisation: () -> Unit = {},
+            onVirtualDisplayId: (Int) -> Unit = {},
         ): ScrcpySession {
             require(host.isNotBlank() && port in 1..65535) { "Invalid ADB address or port" }
             val adb = AdbDeviceConnection.create(context)
@@ -657,8 +664,11 @@ class ScrcpySession private constructor(
                 Log.i(TAG, "Server command: $command")
                 val stream = startup.track(adb.openShell(command))
                 val log = StringBuilder()
+                val createdDisplayId = AtomicInteger(-1)
                 serverLog = log
-                logReader = startLogReader(stream.openInputStream(), log)
+                logReader = startLogReader(stream.openInputStream(), log) { id ->
+                    if (createdDisplayId.getAndSet(id) != id) onVirtualDisplayId(id)
+                }
 
                 onStatus(context.getString(R.string.status_waiting_sockets))
 
@@ -712,6 +722,7 @@ class ScrcpySession private constructor(
                     server = options.server,
                     targetSdk = targetSdk,
                     serverLog = log,
+                    createdDisplayId = createdDisplayId,
                 )
                 startup.transfer()
                 return result
@@ -844,7 +855,11 @@ class ScrcpySession private constructor(
         private const val LOG_SINK_LIMIT = 8192
         private const val LOG_LINE_LIMIT = 2048
 
-        private fun startLogReader(input: InputStream, sink: StringBuilder): Thread =
+        private fun startLogReader(
+            input: InputStream,
+            sink: StringBuilder,
+            onVirtualDisplayId: (Int) -> Unit = {},
+        ): Thread =
             Thread({
                 try {
                     readBoundedLines(input) { line ->
@@ -853,6 +868,7 @@ class ScrcpySession private constructor(
                             sink.appendLine(line)
                             if (sink.length > LOG_SINK_LIMIT) sink.delete(0, sink.length - LOG_SINK_LIMIT)
                         }
+                        DeviceAppPages.parseCreatedDisplayId(line)?.let(onVirtualDisplayId)
                     }
                 } catch (e: Exception) {
                     Log.d(TAG, "Server log reader finished", e)

@@ -2,9 +2,9 @@
 
 An open-source Android client for low-latency screen mirroring, audio streaming, remote input, file transfer, and app management on another Android device over ADB/TCP and Android 11+ Wireless Debugging.
 
-Powered by the official unmodified [scrcpy](https://github.com/Genymobile/scrcpy) **5.0.1** server, Android `MediaCodec`, Jetpack Compose, and a hardened local `:libadb` transport stack (TLS 1.3 + BoringSSL-derived SPAKE2 pairing).
+Powered by the official unmodified [scrcpy](https://github.com/Genymobile/scrcpy) **5.1** server, Android `MediaCodec`, Jetpack Compose, and a hardened local `:libadb` transport stack (TLS 1.3 + BoringSSL-derived SPAKE2 pairing).
 
-- **Current version:** `3.5.7` (`versionCode` 86)
+- **Current version:** `3.6.0` (`versionCode` 88)
 - **Minimum Android version (controller):** Android 8.0 (API 26)
 - **Target / compile SDK:** Android 16 (API 36), 16 KB page-size aligned
 - **License:** [Apache-2.0](LICENSE)
@@ -22,7 +22,7 @@ Powered by the official unmodified [scrcpy](https://github.com/Genymobile/scrcpy
 
 ## Highlights
 
-- **Wireless Debugging & ADB/TCP:** Built-in six-digit **SPAKE2 pairing** and TLS 1.3 connection support for Android 11+, automatic mDNS (`_adb-tls-connect._tcp`) port discovery when wireless debugging ports rotate, plus legacy TCP (`5555`) support on trusted local networks.
+- **Wireless Debugging & ADB/TCP:** Built-in six-digit and **QR-code SPAKE2 pairing** (`_adb-tls-pairing._tcp`) plus TLS 1.3 connection support for Android 11+, automatic mDNS (`_adb-tls-connect._tcp`) port discovery when wireless debugging ports rotate, plus legacy TCP (`5555`) support on trusted local networks.
 - **Low-Latency Video & Picture-in-Picture:** Hardware `MediaCodec` decoding (`H.264`, `H.265`, `AV1`, `VP8`, `VP9`), unbuffered gesture dispatch, local up-to-8x magnification & two-finger pan, camera viewfinder mirroring with **Picture-in-Picture (PiP)**, virtual displays, and **Adaptive Desktop** (`flex_display` + live resize).
 - **Full Audio Pipeline (11 Sources):** `Opus`, `AAC`, `FLAC`, and raw `PCM` audio with selectable capture sources (`device`, `playback` with optional on-device duplication on Android 14+, `mic` presets, and call sources where permitted), optional background audio playback, and opt-in audio/video presentation-clock synchronization.
 - **Mid-Session Switching (`Picture & sound`):** Switch video codec, audio codec, or audio source on the fly with one reconnect and automatic rollback if a target encoder rejects the new configuration.
@@ -36,7 +36,7 @@ Powered by the official unmodified [scrcpy](https://github.com/Genymobile/scrcpy
 
 - [Documentation Index](docs/README.md)
 - [Changelog](CHANGELOG.md)
-- [scrcpy 5.0.1 Server Features & Option Mapping](docs/SCRCPY_FEATURES.md)
+- [scrcpy 5.1 Server Features & Option Mapping](docs/SCRCPY_FEATURES.md)
 - [Privacy Policy](app/src/main/assets/legal/privacy-policy.md) ([HTML](docs/privacy-policy.html))
 - [Third-Party Software Notices](THIRD_PARTY_NOTICES.md) & [Third-Party Sources](third_party/README.md)
 - [Contributing](CONTRIBUTING.md) · [Security Policy](SECURITY.md) · [License](LICENSE)
@@ -94,7 +94,7 @@ Supported query parameters:
 | `stayAwake` | `true`, `false` | Keep target awake while charging |
 | `keepActive` | `true`, `false` | Periodically signal user activity without changing system settings |
 | `showTouches` | `true`, `false` | Show touch indicators on target screen |
-| `server` | `5.0.1` (legacy `4.1` / `5.0` tokens migrate to `5.0.1`) | Compatibility server parameter |
+| `server` | `5.1` (legacy `4.1` / `5.0` / `5.0.1` tokens migrate to `5.1`) | Compatibility server parameter |
 
 Unknown, duplicate, out-of-range, or conflicting parameters reject the entire link rather than silently ignoring fields.
 
@@ -106,7 +106,7 @@ Unknown, duplicate, out-of-range, or conflicting parameters reject the entire li
 app/src/main/java/com/scrcpy/remote/
 ├── adb/        # ADB/TLS connection management, sync: file push, mDNS port discovery, RSA/X.509 identity
 ├── data/       # Saved devices, per-device & global settings codecs, versioned backups, rollback snapshots
-├── scrcpy/     # scrcpy 5.0.1 options, stream framing, control/device messages, app/camera/display/encoder parsers
+├── scrcpy/     # scrcpy 5.1 options, stream framing, control/device messages, app/camera/display/encoder parsers
 ├── session/    # MirrorViewModel, MediaCodec video/audio pumps, PCM playback, MP4 muxer, APK/bundle installer
 └── ui/         # Jetpack Compose screens, floating controls, precision pad, live keyboard, legal & diagnostic views
 
@@ -122,7 +122,7 @@ third_party/libadb/
 - **Bounded Backpressure:** Video (`4 MiB` packet cap, `8 MiB` ownership budget) and audio (`256 KiB` packet cap, `512 KiB` ownership budget) use pooled buffers and consumer-driven ADB packet acknowledgements (`2 MiB` peer-credit ceiling) so stalled decoders or networks cannot exhaust heap memory.
 - **Input Safety:** Coalesced per-pointer move queues preserve all down/up/key/scroll transitions in order, release held pointers and keys on disconnect/focus-loss/rotation/lock, and enforce `SessionInputGate` boundaries when Input Lock is active.
 - **Foreground Lifecycle:** Active sessions hold an Android `connectedDevice` foreground service (`mediaPlayback` when background audio is active; `dataSync` during active file transfers with Android 15 timeout handling).
-- **Bundled Server Verification:** Only official unmodified `scrcpy-server-v5.0.1` is packaged (`SHA-256: 764eb6f79811d5211fe9df341120882ba9994c7a61b897d7bf3fb662e53bc536`, `733,930` bytes). Both the APK asset and the remote copy on `/data/local/tmp/` are verified by SHA-256 before execution, and `BundledServerTest` pins the binary digest, size, and embedded version string.
+- **Bundled Server Verification:** Only official unmodified `scrcpy-server-v5.1` is packaged (`SHA-256: 7adb82c9634e015df3b34d7eef44a2a0fde4cd2a5d302a886e438e47f15c1739`, `734,514` bytes). Both the APK asset and the remote copy on `/data/local/tmp/` are verified by SHA-256 before execution, and `BundledServerTest` pins the binary digest, size, and embedded version string.
 
 ---
 

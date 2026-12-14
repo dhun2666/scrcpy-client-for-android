@@ -7,7 +7,7 @@ import kotlin.random.Random
  *
  * The first argument is always the version of the server being started, which it checks against its
  * own and refuses any other. Remaining arguments are `key=value` pairs; only non-default values need
- * to be sent. The official bundled scrcpy 5.0.1 server accepts these options.
+ * to be sent. The official bundled scrcpy 5.1 server accepts these options.
  */
 data class ScrcpyOptions(
     val scid: Int = newScid(),
@@ -35,6 +35,7 @@ data class ScrcpyOptions(
      * Null keeps mirroring the physical display; an empty string means "same size and density".
      */
     val newDisplay: String? = null,
+    val vdName: String? = null,
     val flexDisplay: Boolean = false,
     val crop: String? = null,
     val captureOrientation: CaptureOrientation = CaptureOrientation.FOLLOW_DEVICE,
@@ -78,6 +79,9 @@ data class ScrcpyOptions(
     fun toServerArgs(): List<String> = buildList {
         require(!flexDisplay || (video && control && newDisplay != null && camera == null && crop.isNullOrBlank())) {
             "A resizable desktop requires video, control, a virtual display, and no camera or crop"
+        }
+        require(vdName == null || vdName.isNotEmpty()) {
+            "vd_name must not be empty"
         }
         add(server.version)
         add("scid=%08x".format(scid))
@@ -139,12 +143,14 @@ data class ScrcpyOptions(
                 // the display id to "none" itself once a virtual display is requested.
                 add("new_display=$newDisplay")
                 if (flexDisplay) add("flex_display=true")
+                if (vdName != null && vdName != "scrcpy") add("vd_name=$vdName")
                 // Without this the device shows the soft keyboard on its own screen instead of the
                 // display being mirrored, so it would be invisible here and visible to whoever is
                 // holding the device — the opposite of what a virtual display is for.
                 add("display_ime_policy=local")
-            } else if (displayId != 0) {
-                add("display_id=$displayId")
+            } else {
+                if (displayId != 0) add("display_id=$displayId")
+                if (vdName != null && vdName != "scrcpy") add("vd_name=$vdName")
             }
         }
         if (stayAwake) add("stay_awake=true")

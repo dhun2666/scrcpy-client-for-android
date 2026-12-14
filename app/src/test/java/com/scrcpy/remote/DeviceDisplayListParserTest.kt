@@ -28,13 +28,35 @@ class DeviceDisplayListParserTest {
         )
     }
 
+    @Test fun readsScrcpy51DisplayMetadataIncludingDpiTypeAndNamesWithParentheses() {
+        val output = buildString {
+            appendLine("[server] ${DeviceDisplayListParser.HEADER}")
+            appendLine(entry(0, """1080x2340 420dpi, internal, "Built-in Screen""""))
+            appendLine(entry(2, """1920x1080, virtual, "Desktop""""))
+            appendLine(entry(4, """3840x2160 320dpi, external, "LG HDR (HDMI)""""))
+        }
+        val parsed = DeviceDisplayListParser.parse(output)
+        assertEquals(
+            listOf(
+                DeviceDisplay(0, 1080, 2340, dpi = 420, type = "internal", name = "Built-in Screen"),
+                DeviceDisplay(2, 1920, 1080, dpi = 0, type = "virtual", name = "Desktop"),
+                DeviceDisplay(4, 3840, 2160, dpi = 320, type = "external", name = "LG HDR (HDMI)"),
+            ),
+            parsed,
+        )
+        assertEquals("Built-in Screen · 420 dpi · internal", parsed[0].details)
+        assertEquals("Desktop · virtual", parsed[1].details)
+    }
+
     @Test fun aDisplayTheDeviceCannotMeasureIsStillOffered() {
-        // The server prints "size unknown" when it has no DisplayInfo. Dropping the entry would
-        // hide a display that can still be mirrored.
-        val output = "INFO: ${DeviceDisplayListParser.HEADER}\n" + entry(3, "size unknown") + "\n"
-        val displays = DeviceDisplayListParser.parse(output)
-        assertEquals(listOf(DeviceDisplay(3, 0, 0)), displays)
-        assertFalse(displays.single().sizeKnown)
+        // scrcpy 5.1 prints "display info unavailable" (and earlier servers printed "size unknown")
+        // when it has no DisplayInfo. Dropping the entry would hide a display that can still be mirrored.
+        for (unknown in listOf("display info unavailable", "size unknown")) {
+            val output = "INFO: ${DeviceDisplayListParser.HEADER}\n" + entry(3, unknown) + "\n"
+            val displays = DeviceDisplayListParser.parse(output)
+            assertEquals(listOf(DeviceDisplay(3, 0, 0)), displays)
+            assertFalse(displays.single().sizeKnown)
+        }
     }
 
     @Test fun aDeviceWithNoDisplaysIsNotTreatedAsAFailure() {

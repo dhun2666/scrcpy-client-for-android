@@ -16,6 +16,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -166,6 +167,9 @@ private fun HistorySummary(entry: BackupHistoryEntry) {
 }
 
 @Composable
-private fun historyDate(entry: BackupHistoryEntry): String =
-    entry.createdAtMillis?.let { DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(it)) }
-        ?: stringResource(R.string.history_date_unknown)
+private fun historyDate(entry: BackupHistoryEntry): String {
+    val locale = LocalLocale.current.platformLocale
+    return entry.createdAtMillis?.let {
+        DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT, locale).format(Date(it))
+    } ?: stringResource(R.string.history_date_unknown)
+}

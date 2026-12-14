@@ -188,15 +188,31 @@ class AppPagesLiveTest {
         }
     }
 
-    @Test fun aSessionOnADisplayMadeForItOpensNoPages() {
+    @Test fun aSessionOnADisplayMadeForItOpensPagesOnThatDisplay() {
         val port = livePort()
         withSession(port, MirrorSettings(maxSize = 640, audioEnabled = false, autoReconnect = false, virtualDisplay = "")) { model ->
+            val deadline = System.currentTimeMillis() + 5_000L
+            while (model.virtualDisplayId.value == null && System.currentTimeMillis() < deadline) {
+                Thread.sleep(50)
+            }
+            val displayId = checkNotNull(model.virtualDisplayId.value) { "scrcpy did not announce virtual display id" }
             val commands = mutableListOf<String>()
-            assertFalse(main {
-                model.openAppPage(NOTES, DeviceAppPages.Page.APP_INFO) { _, command -> commands += command; "" }
+            assertTrue(main {
+                model.openAppPage(NOTES, DeviceAppPages.Page.APP_INFO) { _, command ->
+                    commands += command
+                    "Starting: Intent { act=android.settings.APPLICATION_DETAILS_SETTINGS }\n"
+                }
             })
-            assertEquals(app.getString(R.string.app_pages_unavailable), model.notice.value)
-            assertEquals("Nothing was run on the device", emptyList<String>(), commands)
+            val latch = java.util.concurrent.CountDownLatch(1)
+            val waitEnd = System.currentTimeMillis() + 3_000L
+            while (commands.isEmpty() && System.currentTimeMillis() < waitEnd) {
+                Thread.sleep(25)
+            }
+            latch.countDown()
+            assertEquals(
+                listOf(DeviceAppPages.command(DeviceAppPages.Page.APP_INFO, NOTES.packageName, displayId)),
+                commands,
+            )
         }
     }
 

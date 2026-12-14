@@ -34,7 +34,7 @@ class ScrcpyOptionsTest {
     fun firstArgumentIsTheChosenServersVersion() {
         // The server refuses a client naming another version, so the argument has to follow the
         // server the session actually starts, not the newest one bundled.
-        assertEquals("5.0.1", ScrcpyOptions(scid = 1).toServerArgs().first())
+        assertEquals("5.1", ScrcpyOptions(scid = 1).toServerArgs().first())
         for (server in ScrcpyServerVersion.entries) {
             assertEquals(server.version, ScrcpyOptions(scid = 1, server = server).toServerArgs().first())
             val options = com.scrcpy.remote.data.MirrorSettings(serverVersion = server).toOptions()
@@ -189,7 +189,7 @@ class ScrcpyOptionsTest {
         assertTrue(
             command.startsWith(
                 "CLASSPATH=/data/local/tmp/scrcpy-server.jar app_process / " +
-                    "com.genymobile.scrcpy.Server 5.0.1 scid=12345678 "
+                    "com.genymobile.scrcpy.Server 5.1 scid=12345678 "
             )
         )
     }
@@ -222,6 +222,16 @@ class ScrcpyOptionsTest {
         assertTrue(command.contains("'crop=1:2:3:4; id'"))
         // The semicolon stays inside the quotes, so no second command is formed.
         assertFalse(command.contains("4; id "))
+    }
+
+    @Test
+    fun vdNameIsOmittedAtDefaultSentWhenCustomizedAndRejectedWhenEmpty() {
+        assertFalse(ScrcpyOptions(newDisplay = "1920x1080/240").toServerArgs().any { it.startsWith("vd_name=") })
+        assertFalse(ScrcpyOptions(newDisplay = "1920x1080/240", vdName = "scrcpy").toServerArgs().any { it.startsWith("vd_name=") })
+        assertTrue(ScrcpyOptions(newDisplay = "1920x1080/240", vdName = "Desktop").toServerArgs().contains("vd_name=Desktop"))
+        org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+            ScrcpyOptions(newDisplay = "1920x1080/240", vdName = "").toServerArgs()
+        }
     }
 
     @Test

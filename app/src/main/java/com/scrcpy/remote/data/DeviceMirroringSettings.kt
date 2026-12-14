@@ -39,6 +39,7 @@ data class DeviceMirroringSettings(
     val autoReconnect: Boolean = false,
     val audioBitRateKbps: Int = 128,
     val clipboardAutosync: Boolean = true,
+    val clipboardOnReturn: Boolean = false,
     val camera: com.scrcpy.remote.scrcpy.CameraCapture? = null,
     val serverVersion: com.scrcpy.remote.scrcpy.ScrcpyServerVersion = com.scrcpy.remote.scrcpy.ScrcpyServerVersion.DEFAULT,
 ) {
@@ -59,6 +60,7 @@ data class DeviceMirroringSettings(
         autoReconnect = autoReconnect,
         audioBitRateKbps = audioBitRateKbps,
         clipboardAutosync = clipboardAutosync,
+        clipboardOnReturn = clipboardOnReturn,
         camera = camera,
         serverVersion = serverVersion,
     )
@@ -116,6 +118,7 @@ data class DeviceMirroringSettings(
         autoReconnect = if (baseline.autoReconnect != edited.autoReconnect) edited.autoReconnect else autoReconnect,
         audioBitRateKbps = if (baseline.audioBitRateKbps != edited.audioBitRateKbps) edited.audioBitRateKbps else audioBitRateKbps,
         clipboardAutosync = if (baseline.clipboardAutosync != edited.clipboardAutosync) edited.clipboardAutosync else clipboardAutosync,
+        clipboardOnReturn = if (baseline.clipboardOnReturn != edited.clipboardOnReturn) edited.clipboardOnReturn else clipboardOnReturn,
         camera = if (baseline.camera != edited.camera) edited.camera else camera,
         serverVersion = if (baseline.serverVersion != edited.serverVersion) edited.serverVersion else serverVersion,
     )
@@ -154,6 +157,7 @@ data class DeviceMirroringSettings(
             autoReconnect = settings.autoReconnect,
             audioBitRateKbps = settings.audioBitRateKbps,
             clipboardAutosync = settings.clipboardAutosync,
+            clipboardOnReturn = settings.clipboardOnReturn,
             camera = settings.camera,
             serverVersion = settings.serverVersion,
         )

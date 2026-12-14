@@ -37,6 +37,31 @@ object ClipboardKeys {
      */
     fun phoneClipIsNewer(phoneClipAtMillis: Long, deviceClipAtMillis: Long?): Boolean =
         deviceClipAtMillis == null || phoneClipAtMillis >= deviceClipAtMillis
+
+    /** Android's ClipDescription.EXTRA_IS_SENSITIVE key, usable across all supported API levels. */
+    const val EXTRA_IS_SENSITIVE = "android.content.extra.IS_SENSITIVE"
+
+    /**
+     * Whether returning to the mirror should read and send this phone's clipboard to the device.
+     *
+     * Checked against [android.content.ClipDescription] metadata before touching `primaryClip`, so
+     * Android 12+ never announces a clipboard read when nothing changed or when a password manager
+     * marked the clip sensitive.
+     */
+    fun shouldSyncOnReturn(
+        autosync: Boolean,
+        syncOnReturn: Boolean,
+        locked: Boolean,
+        cameraSession: Boolean,
+        hasClip: Boolean,
+        isSensitive: Boolean,
+        phoneClipAtMillis: Long,
+        lastObservedPhoneClipAtMillis: Long?,
+        deviceClipAtMillis: Long?,
+    ): Boolean = autosync && syncOnReturn && !locked && !cameraSession &&
+        hasClip && !isSensitive && phoneClipAtMillis > 0L &&
+        phoneClipAtMillis != lastObservedPhoneClipAtMillis &&
+        phoneClipIsNewer(phoneClipAtMillis, deviceClipAtMillis)
 }
 
 /** What to say when port discovery found no replacement it could trust. */

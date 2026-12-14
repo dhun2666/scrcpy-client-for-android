@@ -1,8 +1,10 @@
 package com.scrcpy.remote
 
 import android.view.KeyEvent
+import com.scrcpy.remote.data.MirrorSettings
 import com.scrcpy.remote.session.ClipboardKeys
 import com.scrcpy.remote.session.PortDiscoveryNotice
+import com.scrcpy.remote.session.requiresReconnectFrom
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -48,5 +50,45 @@ class ClipboardKeysTest {
         assertFalse(ClipboardKeys.phoneClipIsNewer(100, 200))
         assertFalse("a clip of unknown age loses to the device's", ClipboardKeys.phoneClipIsNewer(0, 100))
         assertTrue(ClipboardKeys.phoneClipIsNewer(0, null))
+    }
+
+    @Test fun syncOnReturnIsOptInAndSkipsSensitiveUnchangedOrOlderClips() {
+        fun check(
+            autosync: Boolean = true,
+            syncOnReturn: Boolean = true,
+            locked: Boolean = false,
+            camera: Boolean = false,
+            hasClip: Boolean = true,
+            sensitive: Boolean = false,
+            phoneAt: Long = 500L,
+            lastObservedAt: Long? = 300L,
+            deviceAt: Long? = 400L,
+        ) = ClipboardKeys.shouldSyncOnReturn(
+            autosync = autosync,
+            syncOnReturn = syncOnReturn,
+            locked = locked,
+            cameraSession = camera,
+            hasClip = hasClip,
+            isSensitive = sensitive,
+            phoneClipAtMillis = phoneAt,
+            lastObservedPhoneClipAtMillis = lastObservedAt,
+            deviceClipAtMillis = deviceAt,
+        )
+
+        assertTrue("new non-sensitive clip newer than device", check())
+        assertFalse("off by default", check(syncOnReturn = false))
+        assertFalse("requires clipboard autosync", check(autosync = false))
+        assertFalse("Input Lock sends nothing", check(locked = true))
+        assertFalse("camera session takes no input", check(camera = true))
+        assertFalse("empty clipboard", check(hasClip = false))
+        assertFalse("password manager sensitive clip", check(sensitive = true))
+        assertFalse("unknown timestamp never triggers periodic reads", check(phoneAt = 0L, lastObservedAt = null, deviceAt = null))
+        assertFalse("unchanged clip is never re-read on subsequent returns", check(phoneAt = 500L, lastObservedAt = 500L))
+        assertFalse("device copied something newer while hidden", check(phoneAt = 350L, deviceAt = 400L))
+    }
+
+    @Test fun togglingClipboardOnReturnTakesEffectWithoutReconnecting() {
+        val base = MirrorSettings()
+        assertFalse(base.copy(clipboardOnReturn = true).requiresReconnectFrom(base))
     }
 }

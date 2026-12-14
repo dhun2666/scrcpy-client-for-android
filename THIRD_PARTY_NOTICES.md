@@ -8,7 +8,7 @@ Every runtime component shipped with the application is permissively licensed, a
 
 | Component | Version | License | Notes |
 |---|---|---|---|
-| scrcpy server | 5.0.1 | Apache-2.0 | Official unmodified upstream server jar; SHA-256 verified in `BundledServerTest` |
+| scrcpy server | 5.1 | Apache-2.0 | Official unmodified upstream server jar; SHA-256 verified in `BundledServerTest` |
 | libadb-android | 3.1.1 (patched) | Apache-2.0 (selected from `GPL-3.0-or-later OR Apache-2.0`), plus retained BSD-3-Clause and MIT file notices | Local `:libadb` module; modifications documented in [`third_party/libadb/PATCHES.txt`](third_party/libadb/PATCHES.txt) |
 | SPAKE2 | BoringSSL port | Apache-2.0 | `Spake2.java` in `:libadb`, ported from BoringSSL `spake25519.cc` |
 | Conscrypt | 2.7.0 | Apache-2.0 (with BoringSSL and Chromium notices) | TLS 1.3 provider for ADB wireless debugging |

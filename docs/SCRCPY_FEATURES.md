@@ -1,11 +1,11 @@
-> Only official unmodified scrcpy **5.0.1** is bundled. Server selection and the
+> Only official unmodified scrcpy **5.1** is bundled. Server selection and the
 > 4.1 fallback described in the historical comparison below have been removed.
-> Historical server tokens migrate to 5.0.1; all audio sources are offered without version gates.
+> Historical server tokens (`4.1`, `5.0`, `5.0.1`) migrate to `5.1`; all audio sources are offered without version gates.
 > Android 13 playback duplication recovery is Hear it here, not an older server.
 
 # scrcpy Server Features & Protocol Support
 
-Scrcpy Android bundles the official unmodified `scrcpy` **5.0.1** server and implements a native Android client using `MediaCodec`, Jetpack Compose, and `:libadb`. This document maps upstream `scrcpy` 5.0.x server changes and all 57 server options to their support in this client.
+Scrcpy Android bundles the official unmodified `scrcpy` **5.1** server and implements a native Android client using `MediaCodec`, Jetpack Compose, and `:libadb`. This document maps upstream `scrcpy` 5.x server changes and all 58 server options to their support in this client.
 
 Desktop-client features do not carry over. The app decodes with Android's MediaCodec, draws
 with Android views and speaks the ADB protocol itself, so a feature marked *desktop only* is
@@ -44,9 +44,23 @@ its build and its documentation. See the [README](../README.md#bundled-server-an
 | Upgrade FFmpeg to 9.0.2, SDL to 3.4.18 and dav1d to 1.5.4 | Desktop dependencies | **Desktop only.** None of them is in the app. AV1 plays where the phone has an AV1 decoder, and the app only offers codecs this phone can decode. |
 | Various technical fixes | Mostly desktop | On the server side, only the two changes above. |
 
+## Changes from 5.0.1 to 5.1
+
+Upstream `v5.0.1` to `v5.1` spans 110 commits across the server and desktop client:
+
+| 5.1 release-note item | Part of scrcpy | In this app |
+|---|---|---|
+| Show display details in `--list-displays` (`dpi`, type, and display name; `display info unavailable` when missing) (#7174) | Server (`LogUtils.java`, `DisplayInfo.java`) | **Supported in 3.6.0.** `DeviceDisplayListParser` parses density, display type (`internal`, `external`, `wifi`, `overlay`, `virtual`), and quoted display names alongside pixel dimensions, and `DeviceDisplaysDialog` surfaces those details to tell displays apart. |
+| Print `--list-*` outputs regardless of log level (#7173) | Server (`Server.java`, `Ln.java`) | **Inherited with 5.1.** List commands print reliably regardless of log level. |
+| Add `vd_name` (`--vd-name`) to customize virtual display names (#7002, #7204) | Server (`Options.java`, `NewDisplayCapture.java`, `ScreenCapture.java`) | **Supported in `ScrcpyOptions` (`vdName`).** Default `"scrcpy"` is retained unless a custom non-empty name is set. |
+| Fix launching apps on a new virtual display on Android 17+ (#7048, #7055) | Server (`NewDisplayCapture.java`) | **Inherited with 5.1.** Uses `VIRTUAL_DISPLAY_FLAG_ALLOWS_CONTENT_MODE_SWITCH` on API 37+ when system decorations are enabled. |
+| Disable voice communication capture in playback mix on Android 13 (#7100, #7179) & unregister `AudioPolicy` on playback stop (`2f6e3ed4`) | Server (`AudioPlaybackCapture.java`) | **Inherited with 5.1.** Restricts `USAGE_VOICE_COMMUNICATION` in playback capture to Android 14+ (where `shell` holds `CAPTURE_VOICE_COMMUNICATION_OUTPUT`) and cleanly unregisters the audio policy on stop so audio never stays captured after failure. |
+| Set 10 s send timeout on video and audio sockets (#6992, #7090, #7102) & camera/OpenGL/cleanup race fixes | Server (`DesktopConnection.java`, `CameraCapture.java`, `OpenGLRunner.java`, `Server.java`) | **Inherited with 5.1.** Stalled client reads time out cleanly instead of hanging server threads, and camera/cleanup shutdown ordering is hardened. |
+| Express window size in physical pixels (#7122), prepend config packet in desktop recorder (#7129), desktop decoder/OTG/gamepad/SDL/FFmpeg/dav1d updates | Desktop client | **Desktop only.** This Android client already sizes virtual displays in physical pixels and writes MP4 codec CSD tracks via `MediaMuxer`. |
+
 ## Server options
 
-The server accepts 57 options. Their `Options.java` has 60 `case` labels, three of
+The server accepts 58 options. Their `Options.java` has 61 `case` labels, three of
 which (`local`, `fallback`, `hide`) are values of `display_ime_policy`. The server's version
 is not an option but the first argument, and the app sends the version of the server it runs.
 
@@ -57,7 +71,7 @@ Link names are the `scrcpy://connect` parameters described in the
 
 | Option | Effect | Where in the app | Link |
 |---|---|---|---|
-| (version argument) | Which bundled server runs | **Removed in 3.4.0:** only scrcpy 5.0.1 may run; old tokens migrate | `server` (3.0) |
+| (version argument) | Which bundled server runs | **Removed in 3.4.0:** only scrcpy 5.1 may run; old tokens (`4.1`, `5.0`, `5.0.1`) migrate | `server` (3.0) |
 | `video_codec` | H.264, H.265, AV1, VP8 or VP9 | Settings, *Video codec*; **new in 3.0:** the session's Picture & sound | `codec` |
 | `video_bit_rate`, `max_size`, `max_fps` | Picture quality | Settings, presets and device settings | `bitrate`, `maxSize`, `fps`, `preset` |
 | `capture_orientation` | Locks the captured orientation | Settings, *Capture orientation* | `orientation` |
@@ -75,7 +89,7 @@ Link names are the `scrcpy://connect` parameters described in the
 | `keep_active` | Signals activity so the screen stays on, leaving nothing changed | Settings | `keepActive` (3.0) |
 | `show_touches` | Shows touches on the device | Settings | `showTouches` |
 | `power_off_on_close` | Turns the device screen off when the session ends | Settings | No |
-| `clipboard_autosync` | Keeps the clipboards in step automatically | Settings | No |
+| `clipboard_autosync` | Keeps the clipboards in step automatically (plus optional *Send clipboard on return*) | Settings | No |
 
 Some scrcpy features are control messages rather than options, and the app has those too:
 turning the device screen off (`SET_DISPLAY_POWER`: Settings, the session panel and the link's
@@ -102,9 +116,9 @@ torch and zoom (`CAMERA_SET_TORCH`, `CAMERA_ZOOM_IN`, `CAMERA_ZOOM_OUT`: session
 | `crop` | **Deferred.** The options class accepts it, but nothing sets it. A setting needs a way to pick the rectangle and touch-mapping and rotation coverage for it; *Magnify this screen* zooms locally meanwhile. |
 | `camera_zoom`, `camera_torch` at start | **Existing as session controls** (torch, zoom in and out). Start values are deferred: they would add saved settings for something the controls do once the camera runs. |
 | `screen_off_timeout` | **Deferred.** It changes a system setting the server must later restore; keep awake, keep active and turning the screen off already cover the uses it serves. |
-| Microphone variants (`mic-unprocessed`, `mic-camcorder`, `mic-voice-recognition`, `mic-voice-communication`, `voice-performance`) and call sources (`voice-call`, `voice-call-uplink`, `voice-call-downlink`) | **Supported (since v3.1.0).** All 11 scrcpy 5.0.1 audio sources are selectable in settings, mid-session controls, and `scrcpy://` links; privileged call-audio refusals fall back to video-only mirroring with an explicit notice. |
+| Microphone variants (`mic-unprocessed`, `mic-camcorder`, `mic-voice-recognition`, `mic-voice-communication`, `voice-performance`) and call sources (`voice-call`, `voice-call-uplink`, `voice-call-downlink`) | **Supported (since v3.1.0).** All 11 scrcpy 5.1 audio sources are selectable in settings, mid-session controls, and `scrcpy://` links; privileged call-audio refusals fall back to video-only mirroring with an explicit notice. |
 | `video_codec_options`, `audio_codec_options` | **Deferred.** Free-form encoder parameters can make a device's encoder fail in ways the app cannot explain, so raw server encoder options are not exposed. The options class keeps an unused video field. |
-| `vd_destroy_content`, `vd_system_decorations` | **Deferred, defaults kept.** Apps on a virtual display close with it, and the display shows system decorations. Changing either needs live checks of launcher behavior on each Android version with the adaptive desktop. |
+| `vd_destroy_content`, `vd_system_decorations`, `vd_name` | **Defaults kept (`vdName` wired in `ScrcpyOptions`).** Apps on a virtual display close with it, the display shows system decorations, and virtual displays use the default `"scrcpy"` name unless overridden. |
 | UHID keyboard and gamepad input | **Deferred.** Only the message types exist; it needs HID descriptors and report mapping, and matters mainly for a physical keyboard attached to the controlling phone. |
 
 ## Feature area summary

@@ -44,6 +44,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -177,6 +178,7 @@ fun DeviceEditorDialog(
     onDismiss: () -> Unit,
     onSave: (SavedDevice) -> Unit,
     duplicate: Boolean = false,
+    isNewDraft: Boolean = false,
     saving: Boolean = false,
     automaticColor: (id: String) -> Int = ::avatarPaletteIndex,
 ) {
@@ -202,7 +204,7 @@ fun DeviceEditorDialog(
         onDismissRequest = { if (!saving) onDismiss() },
         title = { Text(stringResource(
             if (duplicate) R.string.profile_tools_duplicate
-            else if (device == null) R.string.dialog_add_device else R.string.dialog_edit_device,
+            else if (device == null || isNewDraft) R.string.dialog_add_device else R.string.dialog_edit_device,
         )) },
         text = {
             Column(
@@ -311,16 +313,36 @@ fun PairDialog(
     state: PairingState,
     onPair: (host: String, port: Int, code: String) -> Unit,
     onDismiss: () -> Unit,
+    onStartQrPairing: (() -> Unit)? = null,
+    onStopQrPairing: () -> Unit = {},
+    onAddPairedDevice: ((host: String, port: Int) -> Unit)? = null,
 ) {
+    var qrMode by rememberSaveable { mutableStateOf(false) }
     var host by rememberSaveable { mutableStateOf("") }
     var port by rememberSaveable { mutableStateOf("") }
     // Not saveable: a pairing code is a short-lived credential and must not sit in instance state.
     var code by remember { mutableStateOf("") }
 
+    val pairingBusy = state is PairingState.Pairing
     val portValue = port.toIntOrNull()
     val validHost = SettingsValidation.endpointError(host, 5555) == null
     val validPort = portValue != null && portValue in 1..65535
     val isValid = validHost && validPort && code.length == 6
+
+    LaunchedEffect(qrMode) {
+        if (qrMode && onStartQrPairing != null &&
+            state !is PairingState.QrWaiting &&
+            state !is PairingState.Pairing &&
+            state !is PairingState.Success
+        ) {
+            onStartQrPairing()
+        }
+    }
+    LaunchedEffect(state) {
+        if (state is PairingState.Success && state.pairedHost != null && host.isBlank()) {
+            host = state.pairedHost
+        }
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -330,41 +352,101 @@ fun PairDialog(
                 Modifier.noInitialFocusInTouchMode().verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                InformationCard(stringResource(R.string.pair_help))
-                val hostError = host.isNotEmpty() && !validHost
-                val portError = port.isNotEmpty() && !validPort
-                // As in the device editor: a line under a field only when there is an error to show.
-                OutlinedTextField(
-                    value = host,
-                    onValueChange = { host = it.trim() },
-                    label = { Text(stringResource(R.string.field_ip_address)) },
-                    isError = hostError,
-                    supportingText = if (hostError) {
-                        { Text(stringResource(R.string.ui_host_error)) }
-                    } else null,
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                OutlinedTextField(
-                    value = port,
-                    onValueChange = { port = asciiDigitsOnly(it, 5) },
-                    label = { Text(stringResource(R.string.field_pairing_port)) },
-                    isError = portError,
-                    supportingText = if (portError) {
-                        { Text(stringResource(R.string.ui_port_error)) }
-                    } else null,
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                OutlinedTextField(
-                    value = code,
-                    onValueChange = { code = asciiDigitsOnly(it, 6) },
-                    label = { Text(stringResource(R.string.field_pairing_code)) },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                if (onStartQrPairing != null) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().selectableGroup(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        FilterChip(
+                            selected = !qrMode,
+                            enabled = !pairingBusy,
+                            onClick = {
+                                if (qrMode) {
+                                    qrMode = false
+                                    onStopQrPairing()
+                                }
+                            },
+                            label = { Text(stringResource(R.string.pair_mode_code)) },
+                        )
+                        FilterChip(
+                            selected = qrMode,
+                            enabled = !pairingBusy,
+                            onClick = {
+                                if (!qrMode) {
+                                    qrMode = true
+                                }
+                            },
+                            label = { Text(stringResource(R.string.pair_mode_qr)) },
+                        )
+                    }
+                }
+
+                if (qrMode && onStartQrPairing != null) {
+                    InformationCard(stringResource(R.string.pair_qr_help))
+                    if (state is PairingState.QrWaiting) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            QrCodeCard(
+                                payload = state.qrPayload,
+                                description = stringResource(R.string.pair_qr_content_description),
+                            )
+                            Row(
+                                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                                Text(
+                                    stringResource(R.string.pair_qr_waiting),
+                                    Modifier.padding(start = 10.dp),
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    InformationCard(stringResource(R.string.pair_help))
+                    val hostError = host.isNotEmpty() && !validHost
+                    val portError = port.isNotEmpty() && !validPort
+                    // As in the device editor: a line under a field only when there is an error to show.
+                    OutlinedTextField(
+                        value = host,
+                        onValueChange = { if (!pairingBusy) host = it.trim() },
+                        enabled = !pairingBusy,
+                        label = { Text(stringResource(R.string.field_ip_address)) },
+                        isError = hostError,
+                        supportingText = if (hostError) {
+                            { Text(stringResource(R.string.ui_host_error)) }
+                        } else null,
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = port,
+                        onValueChange = { if (!pairingBusy) port = asciiDigitsOnly(it, 5) },
+                        enabled = !pairingBusy,
+                        label = { Text(stringResource(R.string.field_pairing_port)) },
+                        isError = portError,
+                        supportingText = if (portError) {
+                            { Text(stringResource(R.string.ui_port_error)) }
+                        } else null,
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = code,
+                        onValueChange = { if (!pairingBusy) code = asciiDigitsOnly(it, 6) },
+                        enabled = !pairingBusy,
+                        label = { Text(stringResource(R.string.field_pairing_code)) },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
 
                 when (state) {
                     is PairingState.Pairing -> Row(
@@ -392,17 +474,33 @@ fun PairDialog(
                         color = MaterialTheme.colorScheme.error,
                     )
 
-                    PairingState.Idle -> Unit
+                    PairingState.Idle, is PairingState.QrWaiting -> Unit
                 }
             }
         },
         confirmButton = {
-            Button(
-                enabled = isValid && (state is PairingState.Idle || state is PairingState.Failure),
-                onClick = { onPair(host, portValue ?: 0, code) },
-            ) { Text(stringResource(R.string.pair)) }
+            val pairedHost = (state as? PairingState.Success)?.pairedHost
+            val pairedPort = (state as? PairingState.Success)?.discoveredConnectPort ?: 5555
+            when {
+                pairedHost != null && onAddPairedDevice != null -> Button(
+                    onClick = { onAddPairedDevice(pairedHost, pairedPort) },
+                ) { Text(stringResource(R.string.pair_add_device)) }
+
+                qrMode && onStartQrPairing != null && state is PairingState.Failure -> Button(
+                    onClick = onStartQrPairing,
+                ) { Text(stringResource(R.string.pair_qr_refresh)) }
+
+                !qrMode -> Button(
+                    enabled = isValid && (state is PairingState.Idle || state is PairingState.Failure),
+                    onClick = { onPair(host, portValue ?: 0, code) },
+                ) { Text(stringResource(R.string.pair)) }
+            }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.close)) } },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(if (state is PairingState.Success) R.string.done else R.string.close))
+            }
+        },
     )
 }
 
@@ -770,6 +868,15 @@ internal fun MirroringSettingsControls(
         stringResource(R.string.setting_clipboard_autosync_help),
         style = MaterialTheme.typography.bodySmall,
     )
+    if (settings.clipboardAutosync) {
+        SwitchRow(stringResource(R.string.setting_clipboard_on_return), settings.clipboardOnReturn, enabled) {
+            updateSettings(settings.copy(clipboardOnReturn = it))
+        }
+        Text(
+            stringResource(R.string.setting_clipboard_on_return_help),
+            style = MaterialTheme.typography.bodySmall,
+        )
+    }
     SwitchRow(stringResource(R.string.setting_edge_gestures), settings.captureEdgeGestures, enabled) {
         updateSettings(settings.copy(captureEdgeGestures = it))
     }

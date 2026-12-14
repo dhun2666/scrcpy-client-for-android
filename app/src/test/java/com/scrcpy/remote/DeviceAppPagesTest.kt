@@ -66,12 +66,22 @@ class DeviceAppPagesTest {
     @Test fun thePagesNeedOneOfTheDevicesOwnDisplays() {
         assertTrue(DeviceAppPages.availableFor(MirrorSettings()))
         assertTrue(DeviceAppPages.availableFor(MirrorSettings(displayId = 2)))
-        // The device chooses a new display's id, and the page would open somewhere unseen.
+        // Until scrcpy announces the new display's id, refuse rather than opening unseen on display 0.
         assertFalse(DeviceAppPages.availableFor(MirrorSettings(virtualDisplay = "")))
         assertFalse(DeviceAppPages.availableFor(MirrorSettings(virtualDisplay = "1280x720/240")))
+        assertTrue(DeviceAppPages.availableFor(MirrorSettings(virtualDisplay = ""), virtualDisplayId = 3))
+        assertEquals(3, DeviceAppPages.targetDisplayId(MirrorSettings(virtualDisplay = "1280x720/240"), virtualDisplayId = 3))
+        assertNull(DeviceAppPages.targetDisplayId(MirrorSettings(camera = CameraCapture(id = "0")), virtualDisplayId = 3))
         assertFalse("A camera shows no screen to open them on",
             DeviceAppPages.availableFor(MirrorSettings(camera = CameraCapture(id = "0"))))
         assertFalse("Not without a session", DeviceAppPages.availableFor(null))
+    }
+
+    @Test fun parsesCreatedDisplayIdFromScrcpyServerOutput() {
+        assertEquals(2, DeviceAppPages.parseCreatedDisplayId("[server] INFO: New display: 1920x1080/240 (id=2)"))
+        assertEquals(17, DeviceAppPages.parseCreatedDisplayId("INFO: New display: 1280x720/160 (id=17)"))
+        assertNull(DeviceAppPages.parseCreatedDisplayId("[server] INFO: New display: 1920x1080/240 (id=0)"))
+        assertNull(DeviceAppPages.parseCreatedDisplayId("[server] INFO: Device: OnePlus 6T"))
     }
 
     @Test fun anOpenedPageIsOpenedWhateverTheDeviceAddsAsAWarning() {

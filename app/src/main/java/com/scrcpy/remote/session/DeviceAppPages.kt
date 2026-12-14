@@ -44,6 +44,14 @@ object DeviceAppPages {
      * braces are escaped: Android compiles patterns with ICU, which rejects a bare `}` the JVM allows.
      */
     private val INTENT = Regex("""Intent \{[^\}]*\}""")
+    private val CREATED_DISPLAY = Regex("""\bNew display:\s+\d+x\d+/\d+\s+\(id=(\d+)\)""")
+
+    /**
+     * Reads the display id announced by scrcpy when it creates a virtual or adaptive display, e.g.
+     * `New display: 1920x1080/240 (id=2)`.
+     */
+    fun parseCreatedDisplayId(line: String): Int? =
+        CREATED_DISPLAY.find(line)?.groupValues?.get(1)?.toIntOrNull()?.takeIf { it in 1..4096 }
 
     /**
      * The command that opens [page] for [packageName] on [displayId], or null when the name is not
@@ -63,11 +71,22 @@ object DeviceAppPages {
         if (app.system) listOf(Page.APP_INFO) else listOf(Page.APP_INFO, Page.UNINSTALL)
 
     /**
-     * Whether the session shows one of the device's own displays, which is where a page opens.
-     * A display made for the session has an id only the device knows, and a camera has no screen.
+     * Which display [page] should open on for [settings], using [virtualDisplayId] once scrcpy has
+     * announced the virtual or adaptive display it created, or null when no display is known.
      */
-    fun availableFor(settings: MirrorSettings?): Boolean =
-        settings != null && settings.virtualDisplay == null && settings.camera == null && settings.displayId >= 0
+    fun targetDisplayId(settings: MirrorSettings?, virtualDisplayId: Int? = null): Int? = when {
+        settings == null || settings.camera != null -> null
+        settings.virtualDisplay != null -> virtualDisplayId?.takeIf { it in 1..4096 }
+        settings.displayId in 0..4096 -> settings.displayId
+        else -> null
+    }
+
+    /**
+     * Whether the session knows the display id it is showing, so a page opens there and never
+     * unseen on the main screen behind a virtual display. A camera session has no screen.
+     */
+    fun availableFor(settings: MirrorSettings?, virtualDisplayId: Int? = null): Boolean =
+        targetDisplayId(settings, virtualDisplayId) != null
 
     /**
      * Reads what `am start` printed.

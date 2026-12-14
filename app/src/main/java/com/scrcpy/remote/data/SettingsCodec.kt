@@ -488,6 +488,7 @@ object SettingsCodec {
             audioBitRateKbps = integer("audioBitRateKbps", defaults.audioBitRateKbps,
                 SettingsValidation.AUDIO_BIT_RATE_RANGE),
             clipboardAutosync = boolean("clipboardAutosync", defaults.clipboardAutosync),
+            clipboardOnReturn = boolean("clipboardOnReturn", defaults.clipboardOnReturn),
             camera = cameraCapture(defaults.camera),
             serverVersion = codec("serverVersion", defaults.serverVersion, ScrcpyServerVersion.entries,
                 { it.name }, { it.version }),

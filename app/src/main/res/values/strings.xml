@@ -27,7 +27,17 @@
     <string name="field_pairing_code">Pairing code</string>
     <string name="pair">Pair</string>
     <string name="pairing_in_progress">Pairing\u2026</string>
+    <string name="pair_mode_code">6-digit code</string>
+    <string name="pair_mode_qr">QR code</string>
+    <string name="pair_qr_help">Open Developer options → Wireless debugging → Pair device with QR code on the other Android 11+ device and point its camera at this code. If your Wi-Fi blocks local discovery, switch to 6-digit code.</string>
+    <string name="pair_qr_content_description">Wireless debugging pairing QR code</string>
+    <string name="pair_qr_waiting">Waiting for the other device to scan the QR code…</string>
+    <string name="pair_qr_refresh">New QR code</string>
+    <string name="pair_qr_timeout">Timed out waiting for the QR code scan. Generate a new QR code, or switch to 6-digit code if your Wi-Fi blocks local discovery.</string>
+    <string name="pair_qr_discovery_failed">Local network discovery is unavailable on this Wi-Fi network. Use 6-digit code instead.</string>
     <string name="pair_success">Paired with %1$s. Now connect using the port shown under Wireless debugging.</string>
+    <string name="pair_success_with_port">Paired with %1$s (Wireless debugging port %2$d).</string>
+    <string name="pair_add_device">Add device</string>
     <string name="pair_failed">Pairing failed</string>
     <string name="pair_rejected">The device rejected the pairing request. Check the code and try again.</string>
 
@@ -70,6 +80,8 @@
     <string name="setting_audio_bit_rate_help">Higher suits music and games; lower saves bandwidth on a slow link. Applies on the next connection.</string>
     <string name="setting_clipboard_autosync">Sync clipboards automatically</string>
     <string name="setting_clipboard_autosync_help">Copies what you copy on the device to this phone on its own, and sends this phone\'s clipboard over when you press Ctrl+V on a keyboard, unless the device copied something newer. Turn it off to keep each clipboard private; Copy, Cut and Paste still work when you ask for them.</string>
+    <string name="setting_clipboard_on_return">Send clipboard on return</string>
+    <string name="setting_clipboard_on_return_help">When you return to the mirror after copying new text on this phone, sends it over so the device\'s own Paste menu has it right away. Skips clips marked sensitive by password managers and only reads the clipboard when its timestamp changed.</string>
     <string name="setting_max_fps">Max FPS: %1$d</string>
     <string name="setting_video_codec">Video codec</string>
     <string name="setting_capture_orientation">Capture orientation</string>
@@ -135,7 +147,7 @@
     <string name="share_interrupted">The shared file did not finish copying before the app closed. Share it again.</string>
     <string name="setting_forward_audio">Forward audio</string>
     <string name="setting_audio_source">Audio source</string>
-    <string name="setting_audio_source_help">Device audio silences the remote speaker while mirroring. Playback capture, from Android 13, brings here what apps play and takes it off the device; apps can opt out. With scrcpy 5.0.1 that includes notifications and alarms, and Keep audio playing on the device shares media and games in both places from Android 14.</string>
+    <string name="setting_audio_source_help">Device audio silences the remote speaker while mirroring. Playback capture, from Android 13, brings here what apps play and takes it off the device; apps can opt out. With scrcpy 5.1 that includes notifications and alarms, and Keep audio playing on the device shares media and games in both places from Android 14.</string>
     <string name="setting_audio_dup">Keep audio playing on the device</string>
     <string name="setting_background_audio">Keep playing when this app is hidden</string>
     <string name="setting_background_audio_help">Keeps the sound playing while the app is off screen. The session itself stays open either way, held behind its notification, so returning is instant; without this only the audio stops.</string>

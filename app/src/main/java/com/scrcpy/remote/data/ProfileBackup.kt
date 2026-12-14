@@ -51,7 +51,7 @@ object ProfileBackupCodec {
     const val MAX_BYTES = 1_048_576
     const val MAX_DEVICES = 500
     const val FORMAT = "scrcpy-remote-settings"
-    const val VERSION = 13
+    const val VERSION = 14
 
     private val json = Json {
         ignoreUnknownKeys = false
@@ -65,7 +65,8 @@ object ProfileBackupCodec {
     )
     private val booleanFields = setOf(
         "audioEnabled", "audioDup", "backgroundAudio", "stayAwake", "keepActive", "showTouches",
-        "powerOffOnClose", "turnScreenOff", "captureEdgeGestures", "autoReconnect", "clipboardAutosync",
+        "powerOffOnClose", "turnScreenOff", "captureEdgeGestures", "autoReconnect",
+        "clipboardAutosync", "clipboardOnReturn",
     )
     private val version1SettingsFields = setOf(
         "maxSize", "videoBitRateMbps", "maxFps", "videoCodec", "audioEnabled", "audioCodec",
@@ -97,8 +98,9 @@ object ProfileBackupCodec {
 
     private val version11SettingsFields = version10SettingsFields + setOf("camera")
 
-    /** Version 12 added the device look, and no setting; 13 added the server choice. */
+    /** Version 12 added the device look, and no setting; 13 added the server choice; 14 added clipboardOnReturn. */
     private val version12SettingsFields = version11SettingsFields
+    private val version13SettingsFields = version12SettingsFields + setOf("serverVersion")
 
     /** Device fields a version added; a file claiming an older version may not carry them. */
     private val deviceLookFields = setOf("avatarColor", "avatarIcon")
@@ -122,6 +124,7 @@ object ProfileBackupCodec {
         10 to version10SettingsFields,
         11 to version11SettingsFields,
         12 to version12SettingsFields,
+        13 to version13SettingsFields,
     )
     private val deviceOnlyExclusions = setOf("touchOffsetXDp", "touchOffsetYDp")
     private val integerPattern = Regex("-?(0|[1-9][0-9]*)")

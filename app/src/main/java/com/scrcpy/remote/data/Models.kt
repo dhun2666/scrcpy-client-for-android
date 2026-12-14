@@ -170,6 +170,11 @@ data class MirrorSettings(
      */
     val clipboardAutosync: Boolean = true,
     /**
+     * Send a newer, non-sensitive clip copied on this phone to the device when the mirror returns
+     * to the foreground, so the device's own Paste action has it without Ctrl+V or the Paste tile.
+     */
+    val clipboardOnReturn: Boolean = false,
+    /**
      * Capture a camera instead of the screen.
      *
      * Null is ordinary screen mirroring. Set, the session becomes a viewfinder: the remote phone

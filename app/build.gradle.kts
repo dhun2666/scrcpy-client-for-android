@@ -108,8 +108,8 @@ android {
         applicationId = "com.scrcpy.remote"
         minSdk = 26
         targetSdk = 36
-        versionCode = 86
-        versionName = "3.5.7"
+        versionCode = 88
+        versionName = "3.6.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "PUBLISHER_NAME", buildConfigString(publisherName))
         buildConfigField("String", "PUBLISHER_EMAIL", buildConfigString(publisherEmail))
@@ -168,8 +168,8 @@ android {
     androidResources {
         // The scrcpy server is a jar; make sure it is stored uncompressed-safe and never stripped.
         // aapt2 matches by file-name suffix, so the versioned asset name must be listed
-        // (plain "scrcpy-server" never matched scrcpy-server-v5.0.1). Update with the bundled server.
-        noCompress += "scrcpy-server-v5.0.1"
+        // (plain "scrcpy-server" never matched scrcpy-server-v5.1). Update with the bundled server.
+        noCompress += "scrcpy-server-v5.1"
     }
 
     packaging {

@@ -47,13 +47,13 @@ class StreamChoicesUiTest {
         val applied = mutableListOf<StreamChoice>()
         show(onApply = { applied += it })
         compose.onNodeWithText(text(R.string.stream_choices_running,
-            text(R.string.stream_choice_summary, "H.264", "Opus", "5.0.1"))).assertIsDisplayed()
+            text(R.string.stream_choice_summary, "H.264", "Opus", "5.1"))).assertIsDisplayed()
         // Selecting the running values performs no restart.
         compose.onNodeWithText(text(R.string.stream_choices_apply)).assertIsNotEnabled()
         compose.onNodeWithText(VideoCodec.H265.label, substring = true).performScrollTo().performClick()
         compose.onNodeWithText(AudioCodec.AAC.label, substring = true).performScrollTo().performClick()
         compose.onNodeWithText("scrcpy server", ignoreCase = true).assertDoesNotExist()
-        compose.onNode(hasText("scrcpy 5.0.1", substring = true) and isSelectable()).assertDoesNotExist()
+        compose.onNode(hasText("scrcpy 5.1", substring = true) and isSelectable()).assertDoesNotExist()
         compose.onNodeWithText("scrcpy 4.1", substring = true).assertDoesNotExist()
         // Changing a selection alone does not interrupt anything.
         compose.runOnIdle { assertTrue(applied.isEmpty()) }
@@ -119,7 +119,7 @@ class StreamChoicesUiTest {
 
     @Test fun aFailedSwitchOffersTheSettingsThatWorked() {
         var reverted = 0
-        val label = text(R.string.stream_choices_revert, text(R.string.stream_choice_summary, "H.264", "Opus", "5.0.1"))
+        val label = text(R.string.stream_choices_revert, text(R.string.stream_choice_summary, "H.264", "Opus", "5.1"))
         compose.runOnUiThread {
             compose.activity.setContent {
                 ScrcpyRemoteTheme(darkTheme = false) {

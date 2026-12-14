@@ -14,7 +14,7 @@ On Windows PowerShell, use `.\gradlew.bat` in place of `./gradlew`.
 
 ## Guidelines
 
-- Keep the client protocol aligned with the bundled unmodified scrcpy `5.0.1` server.
+- Keep the client protocol aligned with the bundled unmodified scrcpy `5.1` server.
 - Preserve saved-device profiles, migration compatibility, ADB key identity, and audio/video synchronization behavior.
 - Add or update unit tests for protocol, storage, session, and UI state changes. Check UI changes at compact window sizes, 2x font scale, and both orientations.
 - Do not run debug instrumentation against the minified APK; run instrumentation against `debug` and smoke-test `localRelease` separately.

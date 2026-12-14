@@ -8,8 +8,8 @@ Authoritative license and notice texts shipped inside the APK live under [`app/s
 - [`libadb/`](libadb/): locally maintained `libadb-android` 3.1.1 module, [`upstream-manifest.json`](libadb/upstream-manifest.json), upstream license texts, and [`PATCHES.txt`](libadb/PATCHES.txt).
 - [Project license (`LICENSE`)](../LICENSE) and [third-party summary (`THIRD_PARTY_NOTICES.md`)](../THIRD_PARTY_NOTICES.md).
 
-The sole bundled scrcpy server asset is official unmodified `scrcpy-server-v5.0.1`:
+The sole bundled scrcpy server asset is official unmodified `scrcpy-server-v5.1`:
 
 ```text
-764eb6f79811d5211fe9df341120882ba9994c7a61b897d7bf3fb662e53bc536  scrcpy-server-v5.0.1
+7adb82c9634e015df3b34d7eef44a2a0fde4cd2a5d302a886e438e47f15c1739  scrcpy-server-v5.1
 ```

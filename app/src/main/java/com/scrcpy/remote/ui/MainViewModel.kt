@@ -6,6 +6,11 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.scrcpy.remote.R
 import com.scrcpy.remote.adb.AdbDeviceConnection
+import com.scrcpy.remote.adb.ConnectionPortResult
+import com.scrcpy.remote.adb.NsdConnectionPortDiscovery
+import com.scrcpy.remote.adb.NsdPairingDiscovery
+import com.scrcpy.remote.adb.PairingDiscoveryResult
+import com.scrcpy.remote.adb.QrPairingCredentials
 import com.scrcpy.remote.data.DeviceRepository
 import com.scrcpy.remote.data.DeviceMirroringSettings
 import com.scrcpy.remote.data.MirrorSettings
@@ -38,9 +43,14 @@ import kotlinx.coroutines.withContext
 
 sealed interface PairingState {
     data object Idle : PairingState
+    data class QrWaiting(val qrPayload: String) : PairingState
     data object Pairing : PairingState
-    data class Success(val message: String) : PairingState
-    data class Failure(val message: String) : PairingState
+    data class Success(
+        val message: String,
+        val pairedHost: String? = null,
+        val discoveredConnectPort: Int? = null,
+    ) : PairingState
+    data class Failure(val message: String, val fromQr: Boolean = false) : PairingState
 }
 
 enum class MainMutationAction { SAVE_DEVICE, DELETE_DEVICE, FAVORITE, DEVICE_SETTINGS, DEFAULTS }
@@ -380,13 +390,21 @@ class MainViewModel @JvmOverloads constructor(
      * The host, port and 6-digit code come from Developer options > Wireless debugging >
      * Pair device with pairing code.
      */
+    @Volatile
+    private var activeQrCredentials: QrPairingCredentials? = null
+
     fun pair(host: String, port: Int, code: String) {
+        activeQrCredentials = null
         // A canceled blocking pairing call may still be unwinding on IO. Do not overlap it.
         if (pairingJob?.isCompleted == false) {
-            if (pairingJob?.isCancelled == true) {
-                _pairingState.value = PairingState.Failure(getApplication<Application>().getString(R.string.pair_still_finishing))
+            if (_pairingState.value is PairingState.QrWaiting) {
+                pairingJob?.cancel()
+            } else {
+                if (pairingJob?.isCancelled == true) {
+                    _pairingState.value = PairingState.Failure(getApplication<Application>().getString(R.string.pair_still_finishing))
+                }
+                return
             }
-            return
         }
         val invalid = SettingsValidation.endpointError(host, port)
             ?: if (code.length != 6 || code.any { it !in '0'..'9' }) getApplication<Application>().getString(R.string.pair_code_six_digits) else null
@@ -397,60 +415,151 @@ class MainViewModel @JvmOverloads constructor(
         val requestId = ++pairingRequestId
         _pairingState.value = PairingState.Pairing
         pairingJob = viewModelScope.launch {
-            try {
-                withContext(Dispatchers.IO) {
-                    currentCoroutineContext().ensureActive()
-                    val manager = AdbDeviceConnection.create(getApplication())
-                    var pairingFailure: Exception? = null
-                    try {
-                        currentCoroutineContext().ensureActive()
-                        // The library's own socket timeouts bound each step; this bounds the whole
-                        // attempt so a stalled port cannot wedge pairing (pair() holds the manager's lock).
-                        val paired = com.scrcpy.remote.adb.DeadlineCall.within(
-                            timeoutMillis = PAIRING_TIMEOUT_MS,
-                            name = "adb-pairing",
-                            message = "Pairing did not finish within ${PAIRING_TIMEOUT_MS / 1000} s",
-                            dispose = { _: Boolean -> },
-                        ) { manager.pair(host, port, code) }
-                        if (!paired) {
-                            throw PairingRejectedException()
-                        }
-                        currentCoroutineContext().ensureActive()
-                    } catch (e: Exception) {
-                        pairingFailure = e
-                        throw e
-                    } finally {
-                        // close() also destroys identity; disconnect() only releases transport.
-                        try {
-                            manager.disconnect()
-                        } catch (e: IOException) {
-                            val original = pairingFailure
-                            if (original != null) {
-                                original.addSuppressed(e)
-                            } else {
-                                // Pairing already succeeded; a failed transport release is not a failure.
-                                Log.w(TAG, "Disconnect after successful pairing failed", e)
-                            }
-                        }
-                    }
-                }
-                currentCoroutineContext().ensureActive()
-                if (requestId == pairingRequestId) {
-                    _pairingState.value = PairingState.Success(
-                        getApplication<Application>().getString(R.string.pair_success, host),
-                    )
-                }
+            performPairingHandshake(requestId, host, port, code, fromQr = false)
+        }
+    }
+
+    /**
+     * Generates a fresh in-memory Wireless Debugging QR credential pair (`WIFI:T:ADB;S:...;P:...;;`)
+     * and listens on `_adb-tls-pairing._tcp.` until the other phone scans it and advertises its
+     * pairing port, then completes the SPAKE2 TLS handshake automatically.
+     */
+    fun startQrPairing() {
+        if (_pairingState.value is PairingState.Pairing) return
+        pairingJob?.cancel()
+        val credentials = QrPairingCredentials.generate()
+        activeQrCredentials = credentials
+        val requestId = ++pairingRequestId
+        _pairingState.value = PairingState.QrWaiting(credentials.qrPayload)
+        pairingJob = viewModelScope.launch {
+            val app = getApplication<Application>()
+            val discovery = try {
+                NsdPairingDiscovery(app).awaitEndpoint(credentials.serviceName)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Log.e(TAG, "Pairing failed", e)
-                if (requestId == pairingRequestId) {
-                    _pairingState.value = PairingState.Failure(
-                        getApplication<Application>().getString(
-                            if (e is PairingRejectedException) R.string.pair_rejected else R.string.pair_failed,
-                        ),
+                Log.w(TAG, "QR pairing mDNS discovery failed", e)
+                PairingDiscoveryResult.Failed
+            }
+            if (requestId != pairingRequestId) return@launch
+            activeQrCredentials = null
+            when (discovery) {
+                is PairingDiscoveryResult.Found -> {
+                    _pairingState.value = PairingState.Pairing
+                    performPairingHandshake(
+                        requestId = requestId,
+                        host = discovery.endpoint.host,
+                        port = discovery.endpoint.port,
+                        secret = credentials.password,
+                        fromQr = true,
                     )
                 }
+                PairingDiscoveryResult.TimedOut -> {
+                    _pairingState.value = PairingState.Failure(
+                        app.getString(R.string.pair_qr_timeout),
+                        fromQr = true,
+                    )
+                }
+                PairingDiscoveryResult.Failed -> {
+                    _pairingState.value = PairingState.Failure(
+                        app.getString(R.string.pair_qr_discovery_failed),
+                        fromQr = true,
+                    )
+                }
+            }
+        }
+    }
+
+    /** Leaves QR-waiting mode without interrupting an active TLS pairing handshake. */
+    fun stopQrPairing() {
+        if (_pairingState.value is PairingState.Pairing) return
+        activeQrCredentials = null
+        if (_pairingState.value is PairingState.QrWaiting ||
+            (_pairingState.value as? PairingState.Failure)?.fromQr == true
+        ) {
+            pairingRequestId++
+            pairingJob?.cancel()
+            _pairingState.value = PairingState.Idle
+        }
+    }
+
+    private suspend fun performPairingHandshake(
+        requestId: Long,
+        host: String,
+        port: Int,
+        secret: String,
+        fromQr: Boolean,
+    ) {
+        val app = getApplication<Application>()
+        try {
+            withContext(Dispatchers.IO) {
+                currentCoroutineContext().ensureActive()
+                val manager = AdbDeviceConnection.create(app)
+                var pairingFailure: Exception? = null
+                try {
+                    currentCoroutineContext().ensureActive()
+                    val paired = com.scrcpy.remote.adb.DeadlineCall.within(
+                        timeoutMillis = PAIRING_TIMEOUT_MS,
+                        name = "adb-pairing",
+                        message = "Pairing did not finish within ${PAIRING_TIMEOUT_MS / 1000} s",
+                        dispose = { _: Boolean -> },
+                    ) { manager.pair(host, port, secret) }
+                    if (!paired) {
+                        throw PairingRejectedException()
+                    }
+                    currentCoroutineContext().ensureActive()
+                } catch (e: Exception) {
+                    pairingFailure = e
+                    throw e
+                } finally {
+                    try {
+                        manager.disconnect()
+                    } catch (e: IOException) {
+                        val original = pairingFailure
+                        if (original != null) {
+                            original.addSuppressed(e)
+                        } else {
+                            Log.w(TAG, "Disconnect after successful pairing failed", e)
+                        }
+                    }
+                }
+            }
+            val connectPort = try {
+                when (val found = NsdConnectionPortDiscovery(app, deadlineMillis = 2_000L)
+                    .resolveConnectionPort(host, 5555, enabled = true)) {
+                    is ConnectionPortResult.Updated -> found.port
+                    is ConnectionPortResult.Unchanged -> found.port
+                    else -> null
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            }
+            currentCoroutineContext().ensureActive()
+            if (requestId == pairingRequestId) {
+                val summary = if (connectPort != null) {
+                    app.getString(R.string.pair_success_with_port, host, connectPort)
+                } else {
+                    app.getString(R.string.pair_success, host)
+                }
+                _pairingState.value = PairingState.Success(
+                    message = summary,
+                    pairedHost = host,
+                    discoveredConnectPort = connectPort,
+                )
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(TAG, "Pairing failed", e)
+            if (requestId == pairingRequestId) {
+                _pairingState.value = PairingState.Failure(
+                    app.getString(
+                        if (e is PairingRejectedException) R.string.pair_rejected else R.string.pair_failed,
+                    ),
+                    fromQr = fromQr,
+                )
             }
         }
     }
@@ -458,6 +567,7 @@ class MainViewModel @JvmOverloads constructor(
     private class PairingRejectedException : IOException("The device rejected the pairing request")
 
     fun resetPairingState() {
+        activeQrCredentials = null
         pairingRequestId++
         pairingJob?.cancel()
         _pairingState.value = PairingState.Idle

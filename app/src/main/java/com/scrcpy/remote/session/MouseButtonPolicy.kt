@@ -15,8 +15,12 @@ import android.view.MotionEvent
 object MouseButtonPolicy {
 
     /** Whether the synthesized Back/Forward key is a duplicate of a press that was forwarded. */
-    fun consumesKey(connected: Boolean, cameraSession: Boolean, visible: Boolean): Boolean =
-        connected && !cameraSession && visible
+    fun consumesKey(
+        connected: Boolean,
+        cameraSession: Boolean,
+        visible: Boolean,
+        locked: Boolean = false,
+    ): Boolean = connected && !cameraSession && visible && !locked
 
     /** The keycode [actionButton] stands for, or null when the button drives the pointer. */
     fun keycodeFor(actionButton: Int): Int? = when (actionButton) {

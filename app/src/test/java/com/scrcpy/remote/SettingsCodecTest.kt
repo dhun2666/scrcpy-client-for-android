@@ -376,11 +376,11 @@ class SettingsCodecTest {
         assertEquals(ScrcpyServerVersion.DEFAULT, SettingsCodec.decodeSettings("""{"serverVersion":"4.1"}""").value.serverVersion)
     }
 
-    @Test fun savedFiveZeroNamesAndVersionTokensMigrateToThePatchRelease() {
-        for (legacy in listOf("V4_1", "4.1", "V5_0", "5.0", "5.0.1")) {
+    @Test fun savedFiveZeroNamesAndVersionTokensMigrateToTheCurrentRelease() {
+        for (legacy in listOf("V4_1", "4.1", "V5_0", "5.0", "5.0.1", "V5_1", "5.1")) {
             val decoded = SettingsCodec.decodeSettings("""{"serverVersion":"$legacy"}""")
             assertTrue(decoded.issues.toString(), decoded.issues.isEmpty())
-            assertEquals("5.0.1", decoded.value.serverVersion.version)
+            assertEquals("5.1", decoded.value.serverVersion.version)
         }
     }
 

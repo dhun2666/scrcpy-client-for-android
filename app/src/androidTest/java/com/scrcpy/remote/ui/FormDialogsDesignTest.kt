@@ -2,13 +2,20 @@ package com.scrcpy.remote.ui
 
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.scrcpy.remote.R
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -68,6 +75,70 @@ class FormDialogsDesignTest {
         val port = top(R.string.field_pairing_port)
         assertTrue("Address and port are one field apart: ${(port - address) / density()} dp",
             port - address <= FIELD_PITCH * density())
+    }
+
+    @Test fun pairingFieldsAndModeChipsLockWhileHandshakeIsRunning() {
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.runOnUiThread {
+                compose.activity.setContent {
+                    ScrcpyRemoteTheme(darkTheme = false) {
+                        PairDialog(
+                            state = PairingState.Pairing,
+                            onPair = { _, _, _ -> },
+                            onStartQrPairing = {},
+                            onDismiss = {},
+                        )
+                    }
+                }
+            }
+            compose.mainClock.advanceTimeByFrame()
+            for (field in listOf(
+                R.string.field_ip_address,
+                R.string.field_pairing_port,
+                R.string.field_pairing_code,
+                R.string.pair_mode_code,
+                R.string.pair_mode_qr,
+            )) {
+                compose.onNodeWithText(text(field)).assertIsNotEnabled()
+            }
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+    }
+
+    @Test fun qrModeRendersCodeAndOffersOneTapAddDeviceOnSuccess() {
+        var state by mutableStateOf<PairingState>(PairingState.Idle)
+        var addedEndpoint: Pair<String, Int>? = null
+        show {
+            PairDialog(
+                state = state,
+                onPair = { _, _, _ -> },
+                onStartQrPairing = {
+                    state = PairingState.QrWaiting("WIFI:T:ADB;S:studio-Ab3x9Kp2Qm;P:7nR4vW8zLq2Y;;")
+                },
+                onAddPairedDevice = { host, port -> addedEndpoint = host to port },
+                onDismiss = {},
+            )
+        }
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.onNodeWithText(text(R.string.pair_mode_qr)).performClick()
+            compose.mainClock.advanceTimeByFrame()
+            compose.mainClock.advanceTimeByFrame()
+            compose.onNodeWithTag("pair_qr_code").assertIsDisplayed()
+            compose.onNodeWithText(text(R.string.pair_qr_waiting)).assertIsDisplayed()
+
+            compose.runOnUiThread {
+                state = PairingState.Success("Paired with 192.0.2.51.", "192.0.2.51", 41823)
+            }
+            compose.mainClock.advanceTimeByFrame()
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+        compose.waitForIdle()
+        compose.onNodeWithText(text(R.string.pair_add_device)).performClick()
+        assertEquals("192.0.2.51" to 41823, addedEndpoint)
     }
 
     private fun top(label: Int) = compose.onNodeWithText(text(label)).fetchSemanticsNode().boundsInRoot.top

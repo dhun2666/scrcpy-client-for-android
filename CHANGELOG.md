@@ -1,5 +1,25 @@
 # Changelog
 
+## 3.6.0
+
+### Added
+- Upgrade bundled server to official unmodified `scrcpy 5.1` (`SHA-256: 7adb82c9634e015df3b34d7eef44a2a0fde4cd2a5d302a886e438e47f15c1739`, verified against the maintainer-signed `SHA256SUMS.txt`), inheriting Android 17+ virtual-display app launching, Android 13 playback-capture voice-usage compatibility and `AudioPolicy` cleanup on stop, 10 s video/audio socket send timeouts, and camera/OpenGL shutdown race fixes.
+- Display picker: parse and display `scrcpy 5.1` display density (`dpi`), display type (`internal`, `external`, `wifi`, `overlay`, `virtual`), and display name alongside resolution (as well as `display info unavailable`), so displays of the same size can be told apart.
+- Server options & compatibility migration: support `scrcpy 5.1`'s `vd_name` option in `ScrcpyOptions`, and seamlessly migrate saved `4.1`, `5.0`, and `5.0.1` settings, device profiles, portable backups, and `scrcpy://` links to `5.1`.
+
+## 3.5.8
+
+### Added
+- Wireless debugging pairing by QR code: Pair with device now offers a QR code mode alongside the 6-digit pairing code, generating a one-time pairing QR code in memory, discovering `_adb-tls-pairing._tcp.` over mDNS when scanned on Android 11+, and offering a pre-filled Add device step with the discovered connect port.
+- Send clipboard on return (opt-in, off by default under Sync clipboards automatically): returning to the mirror after copying a newer, non-sensitive clip on this phone sends it to the connected device without reading unchanged or password-manager-sensitive clips.
+- Apps on the device: App info and Uninstall now work on virtual displays and the adaptive desktop too, opening directly on the display id scrcpy created instead of being hidden.
+
+### Fixed
+- Input Lock: mouse Back and Forward buttons are no longer swallowed while input is locked.
+- Hardware keyboard: pressing Ctrl+V when this phone's clipboard holds a content URI without inline text now pastes the freshly read URI text instead of racing ahead with the device's previous clipboard.
+- Pairing dialog: the address, pairing port, pairing code, and mode switch lock while a pairing handshake is running, and the address field uses the URI keyboard layout.
+- Accessibility and language changes: section headings in inset lists are marked for TalkBack heading navigation and uppercased with the active Compose locale; connection step times, backup history dates, and precision-pad speed follow live locale changes.
+
 ## 3.5.7
 
 ### Fixed

@@ -32,6 +32,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
@@ -46,7 +47,6 @@ import com.scrcpy.remote.session.FailureHistory
 import com.scrcpy.remote.session.StageStatus
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.LiveRegionMode
-import java.util.Locale
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -187,8 +187,9 @@ internal fun stageLabel(stage: CheckupStage, endpoint: String): String = when (s
 @Composable
 private fun statusLabel(step: CheckupStep): String {
     // Durations describe startup steps; how long a session ran before it dropped is not a delay.
+    val locale = LocalLocale.current.platformLocale
     val elapsed = step.elapsedMillis?.takeIf { step.stage != CheckupStage.SESSION }
-    val seconds = elapsed?.let { String.format(Locale.getDefault(), "%.1f", it / 1000.0) }
+    val seconds = elapsed?.let { String.format(locale, "%.1f", it / 1000.0) }
     return when (step.status) {
         StageStatus.PASSED -> when {
             elapsed == null -> stringResource(R.string.checkup_status_passed)

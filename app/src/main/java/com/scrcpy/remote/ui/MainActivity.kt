@@ -931,6 +931,7 @@ private fun MainScreen(
     val scope = rememberCoroutineScope()
 
     var duplicateDraft by rememberSaveable(stateSaver = SavedDeviceDraftSaver) { mutableStateOf<SavedDevice?>(null) }
+    var pairedDraft by rememberSaveable(stateSaver = SavedDeviceDraftSaver) { mutableStateOf<SavedDevice?>(null) }
     // The device as the editor found it. A live lookup turned an editor whose device was deleted
     // elsewhere into an "Add device" dialog that saved a copy; the snapshot keeps it an edit, and
     // the repository refuses it and merges only the fields this editor changed.
@@ -954,7 +955,12 @@ private fun MainScreen(
             if (mutation.success == true) {
                 if (mutation.action != MainMutationAction.FAVORITE) focusManager.clearFocus()
                 when (mutation.action) {
-                    MainMutationAction.SAVE_DEVICE -> { showDeviceDialog = false; duplicateDraft = null; editBaseline = null }
+                    MainMutationAction.SAVE_DEVICE -> {
+                        showDeviceDialog = false
+                        duplicateDraft = null
+                        pairedDraft = null
+                        editBaseline = null
+                    }
                     MainMutationAction.DEVICE_SETTINGS -> settingsDeviceId = null
                     MainMutationAction.DEFAULTS -> showSettings = false
                     MainMutationAction.DELETE_DEVICE, MainMutationAction.FAVORITE, null -> Unit
@@ -1008,6 +1014,7 @@ private fun MainScreen(
         if (!mutation.busy) {
             editBaseline = null
             duplicateDraft = null
+            pairedDraft = null
             showDeviceDialog = true
         }
     }
@@ -1105,12 +1112,14 @@ private fun MainScreen(
             onEdit = {
                 editBaseline = it
                 duplicateDraft = null
+                pairedDraft = null
                 showDeviceDialog = true
             },
             onDelete = { viewModel.deleteDevice(it.id) },
             onDeviceSettings = { settingsDeviceId = it.id },
             onDuplicate = { device ->
                 duplicateDraft = device.duplicateDraft(resources.getString(R.string.profile_tools_duplicate_name, device.name))
+                pairedDraft = null
                 editBaseline = null
                 showDeviceDialog = true
             },
@@ -1194,13 +1203,21 @@ private fun MainScreen(
 
     if (showDeviceDialog) {
         DeviceEditorDialog(
-            device = duplicateDraft ?: editBaseline,
+            device = duplicateDraft ?: pairedDraft ?: editBaseline,
             duplicate = duplicateDraft != null,
+            isNewDraft = pairedDraft != null,
             saving = mutation.busy,
-            onDismiss = { if (!mutation.busy) { showDeviceDialog = false; duplicateDraft = null; editBaseline = null } },
+            onDismiss = {
+                if (!mutation.busy) {
+                    showDeviceDialog = false
+                    duplicateDraft = null
+                    pairedDraft = null
+                    editBaseline = null
+                }
+            },
             onSave = { edited ->
                 val baseline = editBaseline
-                if (duplicateDraft == null && baseline != null) viewModel.editDevice(baseline, edited)
+                if (duplicateDraft == null && pairedDraft == null && baseline != null) viewModel.editDevice(baseline, edited)
                 else viewModel.saveDevice(edited)
             },
             // The colour the device has, or will have once added at the end of the list.
@@ -1211,9 +1228,23 @@ private fun MainScreen(
     }
 
     if (showPairDialog) {
+        val pairedSuccessHost = (pairingState as? PairingState.Success)?.pairedHost
+        val alreadySaved = pairedSuccessHost != null && devices.any {
+            com.scrcpy.remote.data.canonicalHost(it.host) == com.scrcpy.remote.data.canonicalHost(pairedSuccessHost)
+        }
         PairDialog(
             state = pairingState,
             onPair = { host, port, code -> viewModel.pair(host, port, code) },
+            onStartQrPairing = viewModel::startQrPairing,
+            onStopQrPairing = viewModel::stopQrPairing,
+            onAddPairedDevice = if (!alreadySaved) ({ host, port ->
+                showPairDialog = false
+                viewModel.resetPairingState()
+                duplicateDraft = null
+                editBaseline = null
+                pairedDraft = SavedDevice(name = "", host = host, port = port)
+                showDeviceDialog = true
+            }) else null,
             onDismiss = {
                 showPairDialog = false
                 viewModel.resetPairingState()

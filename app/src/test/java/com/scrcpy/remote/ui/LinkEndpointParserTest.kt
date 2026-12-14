@@ -227,11 +227,11 @@ class LinkEndpointParserTest {
         assertEquals(built, "Desk phone", parsed?.name)
     }
 
-    @Test fun legacyServerLinksMigrateAndNewLinksNameThePatchRelease() {
-        for (version in listOf("4.1", "5.0", "V4_1", "V5_0", "5.0.1")) {
+    @Test fun legacyServerLinksMigrateAndNewLinksNameTheCurrentRelease() {
+        for (version in listOf("4.1", "5.0", "5.0.1", "5.1", "V4_1", "V5_0", "V5_1")) {
             val parsed = parseLinkEndpoint("scrcpy://connect?host=10.0.0.2&server=$version")
             assertEquals(ScrcpyServerVersion.V5_0, parsed?.request?.server)
-            assertEquals("server=5.0.1", parsed?.request?.toQuery())
+            assertEquals("server=5.1", parsed?.request?.toQuery())
         }
         assertEquals(null, parseLinkEndpoint("scrcpy://connect?host=10.0.0.2&server=5.0.2"))
     }

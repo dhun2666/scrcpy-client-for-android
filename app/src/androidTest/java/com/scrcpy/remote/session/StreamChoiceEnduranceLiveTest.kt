@@ -130,7 +130,7 @@ class StreamChoiceEnduranceLiveTest {
                 SystemClock.sleep(3_000)
                 val servers = serverProcesses()
                 assertEquals("$name: one server: $servers", 1, servers.size)
-                assertTrue("$name: $servers", "scrcpy.Server 5.0.1 " in servers.single())
+                assertTrue("$name: $servers", "scrcpy.Server 5.1 " in servers.single())
                 assertEquals(name, second, StreamChoice.of(checkNotNull(model.activeSettings.value)))
                 assertEquals(name, second.videoCodec to second.audioCodec, codecsAnnounced(model))
                 assertNull(name, model.revertibleChoice.value)

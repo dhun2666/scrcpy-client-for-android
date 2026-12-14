@@ -35,6 +35,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
@@ -129,8 +130,9 @@ internal fun PrecisionPadBar(
     val holdLabel = stringResource(if (dragging) R.string.precision_pad_drop else R.string.precision_pad_drag_label)
     val holdDescription = stringResource(R.string.precision_pad_drag)
     val holdState = stringResource(if (dragging) R.string.precision_pad_drag_held else R.string.precision_pad_drag_free)
-    val speedText = remember(speed) {
-        NumberFormat.getNumberInstance().apply { maximumFractionDigits = 1 }.format(speed)
+    val locale = LocalLocale.current.platformLocale
+    val speedText = remember(speed, locale) {
+        NumberFormat.getNumberInstance(locale).apply { maximumFractionDigits = 1 }.format(speed)
     }
     val speedDescription = stringResource(R.string.precision_pad_speed_description, speedText)
     val exitDescription = stringResource(R.string.precision_pad_exit_description)

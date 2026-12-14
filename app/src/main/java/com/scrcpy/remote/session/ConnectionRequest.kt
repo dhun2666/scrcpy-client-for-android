@@ -23,5 +23,8 @@ class ConnectionRequest(
 
 /** Playback and reconnect policies belong to an attempt's snapshot; only local input changes are live. */
 fun MirrorSettings.requiresReconnectFrom(active: MirrorSettings): Boolean =
-    DeviceMirroringSettings.from(this).copy(captureEdgeGestures = false, backgroundAudio = false) !=
-        DeviceMirroringSettings.from(active).copy(captureEdgeGestures = false, backgroundAudio = false)
+    DeviceMirroringSettings.from(this).copy(
+        captureEdgeGestures = false, backgroundAudio = false, clipboardOnReturn = false,
+    ) != DeviceMirroringSettings.from(active).copy(
+        captureEdgeGestures = false, backgroundAudio = false, clipboardOnReturn = false,
+    )

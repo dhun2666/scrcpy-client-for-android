@@ -58,6 +58,7 @@ class ProfileBackupTest {
         audioBufferMs = 150,
         syncOffsetMs = 200,
         autoReconnect = true,
+        clipboardOnReturn = true,
         serverVersion = ScrcpyServerVersion.DEFAULT,
     )
     private val first = SavedDevice(
@@ -89,6 +90,7 @@ class ProfileBackupTest {
             audioBufferMs = 20,
             syncOffsetMs = -200,
             autoReconnect = true,
+            clipboardOnReturn = true,
             serverVersion = ScrcpyServerVersion.DEFAULT,
         ),
     )
@@ -115,7 +117,7 @@ class ProfileBackupTest {
         val root = Json.parseToJsonElement(bytes.toString(Charsets.UTF_8)).jsonObject
         assertEquals(setOf("format", "version", "devices", "settings"), root.keys)
         assertEquals(JsonPrimitive("scrcpy-remote-settings"), root["format"])
-        assertEquals(JsonPrimitive(13), root["version"])
+        assertEquals(JsonPrimitive(14), root["version"])
         assertEquals(
             setOf("id", "name", "host", "port", "isFavorite", "portraitCalibration",
                 "landscapeCalibration", "mirroringSettings", "avatarColor", "avatarIcon"),
@@ -129,7 +131,7 @@ class ProfileBackupTest {
                 "virtualDisplay", "displayId", "startApp",
                 "touchOffsetXDp", "touchOffsetYDp", "captureEdgeGestures",
                 "syncMode", "audioBufferMs", "syncOffsetMs", "autoReconnect",
-                "audioBitRateKbps", "clipboardAutosync", "camera", "serverVersion"),
+                "audioBitRateKbps", "clipboardAutosync", "clipboardOnReturn", "camera", "serverVersion"),
             root["settings"]!!.jsonObject.keys,
         )
         assertEquals(
@@ -176,20 +178,22 @@ class ProfileBackupTest {
         val version10Fields = setOf("audioBitRateKbps", "clipboardAutosync")
         val version11Fields = setOf("camera")
         val version13Fields = setOf("serverVersion")
+        val version14Fields = setOf("clipboardOnReturn")
         val defaults = MirrorSettings()
         for ((version, removed) in mapOf(
-            1 to version2Fields + version3Fields + version4Fields + version5Fields + version6Fields + version7Fields + version8Fields + version9Fields + version10Fields + version11Fields + version13Fields,
-            2 to version3Fields + version4Fields + version5Fields + version6Fields + version7Fields + version8Fields + version9Fields + version10Fields + version11Fields + version13Fields,
-            3 to version4Fields + version5Fields + version6Fields + version7Fields + version8Fields + version9Fields + version10Fields + version11Fields + version13Fields,
-            4 to version5Fields + version6Fields + version7Fields + version8Fields + version9Fields + version10Fields + version11Fields + version13Fields,
-            5 to version6Fields + version7Fields + version8Fields + version9Fields + version10Fields + version11Fields + version13Fields,
-            6 to version7Fields + version8Fields + version9Fields + version10Fields + version11Fields + version13Fields,
-            7 to version8Fields + version9Fields + version10Fields + version11Fields + version13Fields,
-            8 to version9Fields + version10Fields + version11Fields + version13Fields,
-            9 to version10Fields + version11Fields + version13Fields,
-            10 to version11Fields + version13Fields,
-            11 to version13Fields,
-            12 to version13Fields,
+            1 to version2Fields + version3Fields + version4Fields + version5Fields + version6Fields + version7Fields + version8Fields + version9Fields + version10Fields + version11Fields + version13Fields + version14Fields,
+            2 to version3Fields + version4Fields + version5Fields + version6Fields + version7Fields + version8Fields + version9Fields + version10Fields + version11Fields + version13Fields + version14Fields,
+            3 to version4Fields + version5Fields + version6Fields + version7Fields + version8Fields + version9Fields + version10Fields + version11Fields + version13Fields + version14Fields,
+            4 to version5Fields + version6Fields + version7Fields + version8Fields + version9Fields + version10Fields + version11Fields + version13Fields + version14Fields,
+            5 to version6Fields + version7Fields + version8Fields + version9Fields + version10Fields + version11Fields + version13Fields + version14Fields,
+            6 to version7Fields + version8Fields + version9Fields + version10Fields + version11Fields + version13Fields + version14Fields,
+            7 to version8Fields + version9Fields + version10Fields + version11Fields + version13Fields + version14Fields,
+            8 to version9Fields + version10Fields + version11Fields + version13Fields + version14Fields,
+            9 to version10Fields + version11Fields + version13Fields + version14Fields,
+            10 to version11Fields + version13Fields + version14Fields,
+            11 to version13Fields + version14Fields,
+            12 to version13Fields + version14Fields,
+            13 to version14Fields,
         )) {
             val current = Json.parseToJsonElement(ProfileBackupCodec.encode(snapshot).toString(Charsets.UTF_8)).jsonObject
             val oldDevices = (current["devices"] as JsonArray).map { entry ->
@@ -222,6 +226,7 @@ class ProfileBackupTest {
                 displayId = if ("displayId" in fields) defaults.displayId else displayId,
                 audioBitRateKbps = if ("audioBitRateKbps" in fields) defaults.audioBitRateKbps else audioBitRateKbps,
                 clipboardAutosync = if ("clipboardAutosync" in fields) defaults.clipboardAutosync else clipboardAutosync,
+                clipboardOnReturn = if ("clipboardOnReturn" in fields) defaults.clipboardOnReturn else clipboardOnReturn,
                 camera = if ("camera" in fields) defaults.camera else camera,
                 serverVersion = if ("serverVersion" in fields) defaults.serverVersion else serverVersion,
             )
@@ -883,6 +888,20 @@ class ProfileBackupTest {
         for (bad in listOf("\"V9_9\"", "41", "null")) {
             assertEquals(bad, BackupFormatReason.INVALID_DATA,
                 assertInvalid(backup(settings = """{"serverVersion":$bad}""", version = 13)).reason)
+        }
+    }
+
+    @Test fun clipboardOnReturnTravelsInABackupFromVersion14() {
+        val settings = """{"clipboardOnReturn":true}"""
+        val profile = """[{"id":"a","name":"Phone","host":"localhost","mirroringSettings":$settings}]"""
+        val decoded = ProfileBackupCodec.decode(backup(settings = settings, devices = profile, version = 14))
+        assertTrue(decoded.settings.clipboardOnReturn)
+        assertEquals(true, decoded.devices.single().mirroringSettings?.clipboardOnReturn)
+        for (version in 1..13) {
+            assertEquals("version $version", BackupFormatReason.INVALID_DATA,
+                assertInvalid(backup(settings = settings, version = version)).reason)
+            assertEquals("version $version profile", BackupFormatReason.INVALID_DATA,
+                assertInvalid(backup(devices = profile, version = version)).reason)
         }
     }
 }
