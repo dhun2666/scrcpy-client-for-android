@@ -45,6 +45,10 @@ internal class FrameLatencyMeter(private val windowNanos: Long = DEFAULT_WINDOW_
 
     private val pending = LinkedHashMap<Key, Pending>()
     private val samples = ArrayDeque<Sample>()
+    // The snapshot lock protects both scratch arrays. Keep nanoseconds until after ranking.
+    private val elapsedTimes = LongArray(MAX_SAMPLES)
+    private val intakeTimes = LongArray(MAX_SAMPLES)
+    private var cachedStats: LatencyStats? = null
 
     /**
      * Records that the decoder accepted the frame carrying [ptsUs] at [nanoTime].
@@ -77,6 +81,7 @@ internal class FrameLatencyMeter(private val windowNanos: Long = DEFAULT_WINDOW_
         if (elapsed < 0 || elapsed > MAX_PLAUSIBLE_NANOS) return
         val intake = (frame.queuedNanos - frame.receivedNanos).coerceIn(0, elapsed)
         samples.addLast(Sample(nanoTime, elapsed, intake))
+        cachedStats = null
         prune(nanoTime)
     }
 
@@ -85,26 +90,37 @@ internal class FrameLatencyMeter(private val windowNanos: Long = DEFAULT_WINDOW_
     fun reset() {
         pending.clear()
         samples.clear()
+        cachedStats = null
     }
 
     @Synchronized
     fun snapshot(nanoTime: Long): LatencyStats {
         prune(nanoTime)
-        if (samples.isEmpty()) return LatencyStats()
-        val sorted = samples.map { it.elapsedNanos }.sorted()
-        val intake = samples.map { it.intakeNanos }.sorted()
+        cachedStats?.let { return it }
+        val count = samples.size
+        if (count == 0) return EMPTY
+        var index = 0
+        for (sample in samples) {
+            elapsedTimes[index] = sample.elapsedNanos
+            intakeTimes[index] = sample.intakeNanos
+            index++
+        }
+        elapsedTimes.sort(0, count)
+        intakeTimes.sort(0, count)
+        val p95 = percentileIndex(count, 95)
         return LatencyStats(
-            samples = sorted.size,
-            medianMillis = millis(sorted[sorted.size / 2]),
-            p95Millis = millis(sorted[percentileIndex(sorted.size, 95)]),
-            worstMillis = millis(sorted.last()),
-            intakeP95Millis = millis(intake[percentileIndex(intake.size, 95)]),
-        )
+            samples = count,
+            medianMillis = millis(elapsedTimes[count / 2]),
+            p95Millis = millis(elapsedTimes[p95]),
+            worstMillis = millis(elapsedTimes[count - 1]),
+            intakeP95Millis = millis(intakeTimes[p95]),
+        ).also { cachedStats = it }
     }
 
     private fun prune(nanoTime: Long) {
         while (samples.isNotEmpty() && nanoTime - samples.first.atNanos >= windowNanos) {
             samples.removeFirst()
+            cachedStats = null
         }
         while (samples.size > MAX_SAMPLES) samples.removeFirst()
     }
@@ -112,6 +128,7 @@ internal class FrameLatencyMeter(private val windowNanos: Long = DEFAULT_WINDOW_
     private data class Sample(val atNanos: Long, val elapsedNanos: Long, val intakeNanos: Long)
 
     companion object {
+        private val EMPTY = LatencyStats()
         /** Rounded rather than truncated: 1.6 ms reported as 1 would flatter the result. */
         fun millis(nanos: Long): Int = ((nanos + 500_000L) / 1_000_000L).toInt()
 

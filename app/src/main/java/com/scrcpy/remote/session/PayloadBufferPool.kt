@@ -3,10 +3,8 @@ package com.scrcpy.remote.session
 /**
  * Bounded pool of payload buffers, reused across packets in one stream.
  *
- * The reader owns a single scratch array that it refills for every packet, so the pump has to
- * take a copy before handing the packet to another thread. Allocating that copy per packet costs
- * roughly a megabyte a second at an 8 Mbit/s video stream, all of it short-lived — exactly the
- * shape that drives collections during a session, and collections are visible as dropped frames.
+ * The scrcpy reader fills a leased array directly. Sources that supply shared scratch arrays
+ * instead copy into a lease before handing the packet to another thread.
  *
  * Recycling is only safe because nothing downstream keeps the array: every consumer copies out of
  * it (into a codec input buffer, the PCM ring, or its own configuration copy) before the packet is
@@ -20,6 +18,7 @@ internal class PayloadBufferPool(private val maxPooledBytes: Int) {
     private val lock = Any()
     private val free = ArrayDeque<ByteArray>()
     private var pooledBytes = 0
+    private var closed = false
 
     /** Buffers currently held for reuse. */
     val size: Int get() = synchronized(lock) { free.size }
@@ -52,15 +51,16 @@ internal class PayloadBufferPool(private val maxPooledBytes: Int) {
         synchronized(lock) {
             // Dropped rather than grown without bound: the pool exists to stop churn, not to
             // become a second copy of the ownership budget.
-            if (pooledBytes + buffer.size > maxPooledBytes) return
+            if (closed || pooledBytes + buffer.size > maxPooledBytes) return
             free.addLast(buffer)
             pooledBytes += buffer.size
         }
     }
 
-    /** Releases everything held, for a stream that has ended. */
-    fun clear() {
+    /** Discard late returns too, e.g. a read unblocked by closing the socket after shutdown. */
+    fun close() {
         synchronized(lock) {
+            closed = true
             free.clear()
             pooledBytes = 0
         }

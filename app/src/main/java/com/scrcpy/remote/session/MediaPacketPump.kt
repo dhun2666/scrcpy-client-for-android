@@ -5,11 +5,13 @@ import com.scrcpy.remote.scrcpy.MediaMemoryBudget
 import com.scrcpy.remote.scrcpy.MediaPacketLimits
 import com.scrcpy.remote.scrcpy.MediaProtocolException
 import com.scrcpy.remote.scrcpy.PacketSource
+import com.scrcpy.remote.scrcpy.ScrcpyStreamReader
 import com.scrcpy.remote.scrcpy.StreamPacket
 import java.io.Closeable
 import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.function.IntConsumer
 
 /**
  * The source may block indefinitely between frames. Only the reader blocks on it; the codec
@@ -27,6 +29,7 @@ class MediaPacketPump(
     private val inputTimeoutMillis: Long = 5_000,
     maxOwnedBytes: Int = MediaPacketLimits.ownedBytes(source.codecId),
     maxQueuedPackets: Int = 4,
+    private val onMediaReceived: IntConsumer? = null,
 ) : Closeable {
     private sealed interface Item {
         class Packet(
@@ -46,8 +49,8 @@ class MediaPacketPump(
             override fun close() {
                 if (released) return
                 released = true
-                reservation?.close()
                 if (pooled != null) pool?.recycle(pooled)
+                reservation?.close()
             }
         }
         data class Failed(val error: Exception) : Item
@@ -83,12 +86,12 @@ class MediaPacketPump(
         raisePriority()
         try {
             while (running.get()) {
-                val packet = source.readPacket()
-                val receivedNanos = System.nanoTime()
-                if (!running.get()) break
-                val owned = own(packet, receivedNanos)
+                val owned = readOwned()
                 var transferred = false
                 try {
+                    if (!running.get()) break
+                    val packet = owned.value
+                    if (packet is StreamPacket.Media && !packet.isConfig) onMediaReceived?.accept(packet.length)
                     transferred = enqueue(owned)
                 } finally {
                     if (!transferred) owned.close()
@@ -114,33 +117,35 @@ class MediaPacketPump(
         }
     }
 
-    private fun own(packet: StreamPacket, receivedNanos: Long): Item.Packet {
-        if (packet !is StreamPacket.Media) return Item.Packet(packet, receivedNanos, null, null, null)
-        MediaPacketLimits.checkLength(packet.length, source.codecId)
-        if (packet.length > packet.data.size || packet.length > budget.maxBytes) {
-            throw MediaProtocolException("Media payload exceeds its buffer or ownership budget")
-        }
-        // Reserve before copying the reader's reusable array, not after enqueueing the copy.
-        // The budget charges the payload, not the buffer: it is a backpressure limit on how much
-        // stream may be in flight, and tying it to the allocator's block size would make a small
-        // budget unusable. Rounding is deliberately kept to one block so the two stay close.
-        val reservation = budget.reserve(packet.length)
-        val buffer = try {
-            pool.acquire(packet.length)
-        } catch (error: Throwable) {
-            reservation.close()
-            throw error
-        }
+    private fun readOwned(): Item.Packet {
+        var reservation: MediaMemoryBudget.Reservation? = null
+        var payload: ByteArray? = null
         try {
-            // A pooled buffer may be longer than the packet; everything downstream reads
-            // `length`, never `data.size`.
-            System.arraycopy(packet.data, 0, buffer, 0, packet.length)
-            return Item.Packet(packet.copy(data = buffer), receivedNanos, reservation, pool, buffer)
+            val packet = readInto { size ->
+                if (size > budget.maxBytes) throw MediaProtocolException("Media payload exceeds ownership budget")
+                reservation = budget.reserve(size)
+                pool.acquire(size).also { payload = it }
+            }
+            // Receipt starts after the entire payload arrives, before the wait for a queue slot.
+            return Item.Packet(packet, System.nanoTime(), reservation, pool, payload)
         } catch (error: Throwable) {
-            reservation.close()
-            pool.recycle(buffer)
+            // EOF, interruption or allocation failure can occur after reserving the payload.
+            reservation?.close()
+            payload?.let(pool::recycle)
             throw error
         }
+    }
+
+    private inline fun readInto(acquire: (Int) -> ByteArray): StreamPacket {
+        if (source is ScrcpyStreamReader) return source.readPacketInto(acquire)
+        // Other packet sources may overwrite their arrays on the very next read.
+        val packet = source.readPacket()
+        if (packet !is StreamPacket.Media) return packet
+        MediaPacketLimits.checkLength(packet.length, source.codecId)
+        if (packet.length > packet.data.size) throw MediaProtocolException("Media payload exceeds its buffer")
+        val buffer = acquire(packet.length)
+        packet.data.copyInto(buffer, endIndex = packet.length)
+        return packet.copy(data = buffer)
     }
 
     private fun enqueue(item: Item): Boolean {
@@ -216,15 +221,13 @@ class MediaPacketPump(
     private fun stop() {
         running.set(false)
         budget.close()
+        pool.close()
         if (Thread.currentThread() !== reader) reader.interrupt()
         if (Thread.currentThread() !== worker) worker.interrupt()
         while (true) {
             val item = queue.poll() ?: break
             (item as? Item.Packet)?.close()
         }
-        // Closing the queued items recycles their buffers into the pool; this is what lets the
-        // pool go with the stream rather than outliving it.
-        pool.clear()
     }
 
     /** Source/ADB closure is owned by the session, not a UI callback. */
