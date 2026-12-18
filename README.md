@@ -1,15 +1,16 @@
 # Scrcpy Android
 
-An open-source Android client for low-latency screen mirroring, audio streaming, remote input, file transfer, and app management on another Android device over ADB/TCP and Android 11+ Wireless Debugging.
+Mirror and control one Android device from another over Wi-Fi. Stream video and audio, send files, and manage apps from your phone or tablet.
 
-Powered by the official unmodified [scrcpy](https://github.com/Genymobile/scrcpy) **5.1** server, Android `MediaCodec`, Jetpack Compose, and a hardened local `:libadb` transport stack (TLS 1.3 + BoringSSL-derived SPAKE2 pairing).
+**[Download the v3.6.0 APK](https://github.com/dhun2666/scrcpy-client-for-android/releases/download/v3.6.0/scrcpy-client-for-android-v3.6.0-universal.apk)** · [SHA-256 checksum](https://github.com/dhun2666/scrcpy-client-for-android/releases/download/v3.6.0/scrcpy-client-for-android-v3.6.0-universal.apk.sha256) · [Release notes](https://github.com/dhun2666/scrcpy-client-for-android/releases/tag/v3.6.0)
 
-- **Current version:** `3.6.0` (`versionCode` 88)
-- **Minimum Android version (controller):** Android 8.0 (API 26)
-- **Target / compile SDK:** Android 16 (API 36), 16 KB page-size aligned
-- **License:** [Apache-2.0](LICENSE)
+Install the universal APK on the **controller** (Android 8.0 or later). This optimized sideload build uses the project’s development key.
 
-> **Disclaimer:** Scrcpy Android is an independent open-source client for `scrcpy` and is not affiliated with, endorsed by, or sponsored by Genymobile, Romain Vimont, or Google LLC. Android is a trademark of Google LLC.
+The public APK is **v3.6.0** (version code 88). To try the [unreleased playback improvements](#playback-improvements), [build from `main`](#building--testing).
+
+[Connect a device](#connecting-to-a-device) · [Features](#highlights) · [Documentation](#documentation) · [Apache-2.0 license](LICENSE)
+
+> Scrcpy Android is an independent open-source client for [scrcpy](https://github.com/Genymobile/scrcpy). It is not affiliated with, endorsed by, or sponsored by Genymobile, Romain Vimont, or Google LLC. Android is a trademark of Google LLC.
 
 ## Screenshots
 
@@ -32,6 +33,17 @@ Powered by the official unmodified [scrcpy](https://github.com/Genymobile/scrcpy
 - **Diagnostics & Connection Health:** Step-by-step connection checkup with per-stage timing, per-device connection failure history, live FPS / bitrate / socket-to-surface p50 & p95 client latency telemetry, and 60-second quality trend sparklines.
 - **Portable Backups & Deep Links:** Versioned JSON profile export/import with conflict previews and 5-snapshot local rollback history, home-screen pinned shortcuts, and validated `scrcpy://` connection links.
 
+## Playback improvements
+
+The stream reader on `main` writes audio and video directly into the decoder queue’s reusable buffers, saving one full copy per packet. The video decoder reuses its output handler, and the latency display reuses its sorting arrays.
+
+| Memory allocated | Before | After |
+| --- | ---: | ---: |
+| Per packet on the reader thread | 151 B | 120 B |
+| Per latency snapshot (300 frames) | 19,538 B | 64 B |
+
+These [JDK 17 measurements](https://github.com/dhun2666/scrcpy-client-for-android/pull/2) cover memory allocations in two parts of the client. Frame rate, battery use, and end-to-end latency on phones still need separate measurements.
+
 ## Documentation
 
 - [Documentation Index](docs/README.md)
@@ -49,12 +61,14 @@ Only connect to devices you own or are explicitly authorized to control on a tru
 
 ### Android 11+ Wireless Debugging (Recommended, Encrypted)
 
-1. On the target Android device, enable **Developer options** and **Wireless debugging**.
-2. Tap **Pair device with pairing code** on the target device.
-3. In Scrcpy Android, tap **Pair new device** and enter the target's IP address, **pairing port**, and six-digit pairing code.
-4. Add the device using the main **connection port** shown on the target's Wireless debugging screen.
+1. Connect both devices to the same Wi-Fi network. On the device you want to control, open **Developer options** and enable **Wireless debugging**.
+2. On the controller, open Scrcpy Android and tap **Pair new device**. Choose one method.
+   - Select **QR code** on the controller. On the target, tap **Pair device with QR code** and scan the code shown on the controller.
+   - Select **6-digit code** on the controller. On the target, tap **Pair device with pairing code**. Enter the IP address, **pairing port**, and code on the controller, then tap **Pair**.
+3. For a new device, tap **Add device** on the controller. Use the **connection port** shown on the target’s main **Wireless debugging** screen, then tap **Save**. The pairing port is only for step 2.
+4. Tap **Connect** next to the saved device.
 
-When Wireless debugging is toggled off and back on, Android assigns a new connection port. For saved non-`5555` endpoints, Scrcpy Android queries `_adb-tls-connect._tcp` over mDNS during reconnect/retry and adopts a replacement port only when a single unambiguous numeric IP matches the saved host.
+If you turn Wireless debugging off and on, the connection port can change. The app tries to rediscover it over mDNS for saved ports other than `5555`. If discovery fails, update the port in the saved device to match the target’s **Wireless debugging** screen.
 
 ### Legacy ADB over TCP (Port 5555)
 
@@ -102,6 +116,8 @@ Unknown, duplicate, out-of-range, or conflicting parameters reject the entire li
 
 ## Architecture Overview
 
+The client uses Jetpack Compose, Android `MediaCodec`, and the local `:libadb` transport. It bundles the official, unmodified [scrcpy 5.1 server](docs/SCRCPY_FEATURES.md). The app targets Android 16 (API 36) and supports 16 KB memory pages.
+
 ```text
 app/src/main/java/com/scrcpy/remote/
 ├── adb/        # ADB/TLS connection management, sync: file push, mDNS port discovery, RSA/X.509 identity
@@ -119,7 +135,7 @@ third_party/libadb/
 
 - **ADB Identity Preservation:** Read errors (disk full or transient I/O failure) never overwrite existing ADB RSA keypairs. Corrupt keys or mismatched key/certificate pairs are atomically regenerated and verified by modulus.
 - **Strict TLS & SPAKE2 Pairing:** Wireless debugging connections use `Spake2.java` (ported from BoringSSL under Apache-2.0) and `AdbTrustManager`, accepting only self-signed ADB certificates that verify the TLS handshake.
-- **Bounded Backpressure:** Video (`4 MiB` packet cap, `8 MiB` ownership budget) and audio (`256 KiB` packet cap, `512 KiB` ownership budget) use pooled buffers and consumer-driven ADB packet acknowledgements (`2 MiB` peer-credit ceiling) so stalled decoders or networks cannot exhaust heap memory.
+- **Bounded buffering** — The reader, queue, and decoder share an 8 MiB video payload budget (4 MiB per packet) and a 512 KiB audio payload budget (256 KiB per packet). ADB flow control limits peer credit to 2 MiB.
 - **Input Safety:** Coalesced per-pointer move queues preserve all down/up/key/scroll transitions in order, release held pointers and keys on disconnect/focus-loss/rotation/lock, and enforce `SessionInputGate` boundaries when Input Lock is active.
 - **Foreground Lifecycle:** Active sessions hold an Android `connectedDevice` foreground service (`mediaPlayback` when background audio is active; `dataSync` during active file transfers with Android 15 timeout handling).
 - **Bundled Server Verification:** Only official unmodified `scrcpy-server-v5.1` is packaged (`SHA-256: 7adb82c9634e015df3b34d7eef44a2a0fde4cd2a5d302a886e438e47f15c1739`, `734,514` bytes). Both the APK asset and the remote copy on `/data/local/tmp/` are verified by SHA-256 before execution, and `BundledServerTest` pins the binary digest, size, and embedded version string.
@@ -154,6 +170,8 @@ On Windows PowerShell:
 
 ### Build Variants
 
+To try the changes on `main`, build `localRelease` with the commands above. Android requires matching signing keys for an in-place update. If your debug key differs from the one used for the public APK, use a separate test device or emulator to keep your existing installation intact.
+
 - **`debug`** (`app/build/outputs/apk/debug/app-debug.apk`): Universal debuggable APK signed with the local Android debug keystore.
 - **`localRelease`** (`app/build/outputs/apk/localRelease/app-localRelease.apk`): R8-minified, resource-shrunk sideload APK signed with the local debug keystore for testing optimized builds without production signing keys.
 - **`release`** (`:app:bundleRelease` / `:app:assembleRelease`): Production-signed build. Refuses to run unless signing credentials (`keystore.properties` or `SCRCPY_*` env vars) and public publisher metadata (`publisher.properties`) are configured.
@@ -180,7 +198,9 @@ With an Android 8.0+ (API 26–36) emulator or authorized test device connected:
 
 ### Continuous Integration
 
-[`.github/workflows/build.yml`](.github/workflows/build.yml) runs `:app:testDebugUnitTest`, `:libadb:testDebugUnitTest`, `:app:lintDebug`, `:app:lintLocalRelease`, `:app:assembleDebug`, `:app:assembleLocalRelease`, `:app:assembleDebugAndroidTest`, `:app:publicationRuntimeInventory`, and APK signature/badging checks on every push and pull request. An optional API 26 / API 36 emulator instrumentation and upgrade smoke matrix is available via manual `workflow_dispatch` (`run_device_tests: true`).
+The [build workflow](.github/workflows/build.yml) runs on pull requests and pushes to `main` or `master`. It runs unit tests and lint, builds the debug, optimized, and instrumentation APKs, checks signatures and package versions, and records runtime dependencies.
+
+For emulator tests and upgrade checks on API 26 and 36, open **Actions → build → Run workflow** and select the `run_device_tests` option.
 
 ---
 
