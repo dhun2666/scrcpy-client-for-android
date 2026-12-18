@@ -86,11 +86,13 @@ class PayloadBufferPoolTest {
         assertTrue("${pool.retainedBytes}", pool.retainedBytes <= limit)
     }
 
-    @Test fun clearingReleasesEverythingHeld() {
+    @Test fun closingReleasesEverythingHeldAndDropsLateReturns() {
         val pool = PayloadBufferPool(1 shl 20)
+        val inFlight = pool.acquire(1000)
         pool.recycle(pool.acquire(1000))
         assertTrue(pool.size > 0)
-        pool.clear()
+        pool.close()
+        pool.recycle(inFlight)
         assertEquals(0, pool.size)
         assertEquals(0, pool.retainedBytes)
     }

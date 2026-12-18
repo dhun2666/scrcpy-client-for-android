@@ -16,9 +16,9 @@ sealed class StreamPacket {
     /**
      * A media packet.
      *
-     * [data] is a shared, reused buffer and only the first [length] bytes are valid: it must be
-     * consumed before the next call to [ScrcpyStreamReader.readPacket]. Use [copyOfPayload] to
-     * retain it beyond that, which is what config packets need.
+     * Only the first [length] bytes of [data] are valid. Plain reads reuse the array on the
+     * next read. The media pump owns its array until the decoder accepts this packet.
+     * Use [copyOfPayload] to retain configuration data beyond that lifetime.
      */
     data class Media(
         val pts: Long,
@@ -69,7 +69,18 @@ class ScrcpyStreamReader(input: InputStream) : PacketSource {
     override val codecId: Int = dis.readInt()
     private val maxPacketSize = MediaPacketLimits.maxPayloadBytes(codecId)
 
-    override fun readPacket(): StreamPacket {
+    override fun readPacket(): StreamPacket = readPacketInto { size ->
+        if (scratch.size < size) {
+            scratch = ByteArray(maxOf(size, scratch.size * 2, INITIAL_PAYLOAD_SIZE).coerceAtMost(maxPacketSize))
+        }
+        scratch
+    }
+
+    /**
+     * Request a destination only after validating a media header. The caller owns the buffer
+     * even when the payload is truncated. No reference to that buffer survives in this reader.
+     */
+    internal inline fun readPacketInto(acquire: (Int) -> ByteArray): StreamPacket {
         dis.readFully(header)
 
         val isSession = (header[0].toInt() and 0x80) != 0
@@ -86,26 +97,25 @@ class ScrcpyStreamReader(input: InputStream) : PacketSource {
                 clientResized = clientResized,
             )
         } else {
-            val ptsAndFlags = readLong(header, 0)
             val size = readInt(header, 8)
             MediaPacketLimits.checkLength(size, codecId)
-            // Grown and reused: a fresh array per frame is meaningful churn at 60fps.
-            if (payload.size < size) {
-                payload = ByteArray(size.coerceAtLeast(payload.size * 2).coerceAtMost(maxPacketSize))
-            }
-            dis.readFully(payload, 0, size)
-            StreamPacket.Media(
-                pts = ptsAndFlags and PTS_MASK,
-                isConfig = (ptsAndFlags and PACKET_FLAG_CONFIG) != 0L,
-                isKeyFrame = (ptsAndFlags and PACKET_FLAG_KEY_FRAME) != 0L,
-                data = payload,
-                length = size,
-            )
+            readMedia(readLong(header, 0), acquire(size), size)
         }
     }
 
+    private fun readMedia(ptsAndFlags: Long, payload: ByteArray, size: Int): StreamPacket.Media {
+        dis.readFully(payload, 0, size)
+        return StreamPacket.Media(
+            pts = ptsAndFlags and PTS_MASK,
+            isConfig = (ptsAndFlags and PACKET_FLAG_CONFIG) != 0L,
+            isKeyFrame = (ptsAndFlags and PACKET_FLAG_KEY_FRAME) != 0L,
+            data = payload,
+            length = size,
+        )
+    }
+
     private val header = ByteArray(HEADER_SIZE)
-    private var payload = ByteArray(INITIAL_PAYLOAD_SIZE)
+    private var scratch = ByteArray(0)
 
     private fun readInt(buffer: ByteArray, offset: Int): Int =
         ((buffer[offset].toInt() and 0xFF) shl 24) or

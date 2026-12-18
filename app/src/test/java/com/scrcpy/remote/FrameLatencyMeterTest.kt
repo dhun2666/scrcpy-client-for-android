@@ -10,6 +10,20 @@ class FrameLatencyMeterTest {
 
     private val ms = 1_000_000L
 
+    @Test fun aQuietStreamDropsExpiredSamplesEvenWithoutAnotherRender() {
+        val meter = FrameLatencyMeter(windowNanos = 100 * ms)
+        meter.arrived(1, 30 * ms, receivedNanos = 0)
+        meter.rendered(1, 40 * ms)
+        meter.arrived(2, 92 * ms, receivedNanos = 90 * ms)
+        meter.rendered(2, 96 * ms)
+        assertEquals(40, meter.snapshot(100 * ms).p95Millis)
+        val remaining = meter.snapshot(140 * ms)
+        assertEquals(1, remaining.samples)
+        assertEquals(6, remaining.p95Millis)
+        assertEquals(2, remaining.intakeP95Millis)
+        assertFalse(meter.snapshot(196 * ms).hasSamples)
+    }
+
     @Test fun aFrameIsTimedFromItsOwnArrivalNotTheMostRecentOne() {
         // Frames arrive in a burst and render in order, so pairing by "latest arrival" would report
         // the last frame's wait for all of them and make a backlog look instant.

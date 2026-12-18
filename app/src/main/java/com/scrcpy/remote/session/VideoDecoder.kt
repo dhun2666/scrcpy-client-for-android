@@ -49,6 +49,7 @@ class VideoDecoder(
     private val mimeType = ScrcpyCodecs.videoMimeType(reader.codecId)
     private val synchronizedPlayback = clock.diagnostics().synchronized
     private var codec: MediaCodec? = null
+    private var outputBatch: VideoOutputBatch? = null
     private val outputInfo = MediaCodec.BufferInfo()
     private var codecConfig: ByteArray? = null
     private var videoWidth = 0
@@ -75,17 +76,10 @@ class VideoDecoder(
 
     /** Starts writing the frames this decoder receives to [value], or stops when null. */
     internal fun setRecorder(value: SessionRecorder?) = requestedRecorder.set(value)
-    private val observedReader = object : PacketSource {
-        override val codecId = reader.codecId
-        override fun readPacket(): StreamPacket = reader.readPacket().also {
-            if (it is StreamPacket.Media && !it.isConfig) {
-                meter.received(it.length)
-            }
-        }
-    }
     private val pump = MediaPacketPump(
-        observedReader, ::consume, ::drain, ::releaseCodec, onError, "scrcpy-video",
+        reader, ::consume, ::drain, ::releaseCodec, onError, "scrcpy-video",
         maxQueuedPackets = if (synchronizedPlayback) VideoInputPacer.MAX_QUEUED_PACKETS else 4,
+        onMediaReceived = meter::received,
     )
 
     fun setSurface(surface: Surface?) {
@@ -199,11 +193,8 @@ class VideoDecoder(
         return true
     }
 
-    private fun drain(): Boolean {
-        updateSurface()
-        val active = codec ?: return false
-        var produced = false
-        val batch = VideoOutputBatch(
+    private fun newOutputBatch(active: MediaCodec) =
+        VideoOutputBatch(
             presentation = { pts -> clock.videoPresentation(pts, System.nanoTime()) },
             release = { index, presentation ->
                 val current = target.get()
@@ -238,6 +229,13 @@ class VideoDecoder(
                 }
             },
         )
+
+    private fun drain(): Boolean {
+        updateSurface()
+        val active = codec ?: return false
+        var produced = false
+        // finish() empties the batch. Reuse it even when a poll produces no frames.
+        val batch = outputBatch ?: newOutputBatch(active).also { outputBatch = it }
         while (true) {
             when (val index = active.dequeueOutputBuffer(outputInfo, 0)) {
                 MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> reportFormat(active.outputFormat)
@@ -332,6 +330,7 @@ class VideoDecoder(
 
     private fun releaseCodec() {
         codecEpoch++
+        outputBatch = null
         // Only submitted frames belong to the retiring codec. Packets still in the pump keep
         // their receipt times, and late callbacks carry their old epoch even when PTS repeat.
         latency.reset()

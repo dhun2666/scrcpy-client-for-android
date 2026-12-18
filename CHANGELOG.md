@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Performance
+- Read audio and video packets directly into reusable decoder queue buffers, removing one full payload copy per packet.
+- Reuse the video output handler and latency sampling buffers to reduce allocations during playback.
+
 ## 3.6.0
 
 ### Added

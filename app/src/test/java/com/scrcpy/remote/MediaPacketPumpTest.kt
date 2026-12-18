@@ -5,6 +5,7 @@ import com.scrcpy.remote.scrcpy.MediaPacketLimits
 import com.scrcpy.remote.scrcpy.MediaProtocolException
 import com.scrcpy.remote.scrcpy.PacketSource
 import com.scrcpy.remote.scrcpy.ScrcpyCodecs
+import com.scrcpy.remote.scrcpy.ScrcpyStreamReader
 import com.scrcpy.remote.scrcpy.StreamPacket
 import com.scrcpy.remote.session.FrameLatencyMeter
 import com.scrcpy.remote.session.LatencyStats
@@ -12,6 +13,9 @@ import com.scrcpy.remote.session.MediaPacketPump
 import com.scrcpy.remote.session.VideoInputPacer
 import org.junit.Assert.*
 import org.junit.Test
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.io.DataOutputStream
 import java.io.EOFException
 import java.util.Collections
 import java.util.concurrent.CountDownLatch
@@ -192,6 +196,112 @@ class MediaPacketPumpTest {
                 receipts.first() in checkNotNull(receiptBounds.get()))
             assertTrue(pump.peakOwnedBytes <= receivedCount)
         } finally { pump.close(); assertTrue(pump.awaitStopped(2_000)) }
+    }
+
+    @Test fun streamedPayloadsStayDistinctWhileTheDecoderRetriesAndCountOnlyOnce() {
+        val bytes = ByteArrayOutputStream()
+        DataOutputStream(bytes).use { out ->
+            out.writeInt(ScrcpyCodecs.VIDEO_H264)
+            out.writeLong(1L shl 62) // codec configuration is not a video frame
+            out.writeInt(1)
+            out.writeByte(9)
+            for (pts in 1L..2L) {
+                out.writeLong(pts)
+                out.writeInt(4)
+                out.writeInt(pts.toInt())
+            }
+        }
+        val read = CountDownLatch(2)
+        val sizes = mutableListOf<Int>()
+        val consumed = mutableListOf<Int>()
+        val failure = AtomicReference<Exception>()
+        var retried = false
+        val pump = MediaPacketPump(
+            ScrcpyStreamReader(bytes.toByteArray().inputStream()),
+            consume = { packet, _ ->
+                packet as StreamPacket.Media
+                if (packet.pts == 1L && !retried) {
+                    assertTrue(read.await(2, TimeUnit.SECONDS))
+                    retried = true
+                    false
+                } else {
+                    consumed += packet.data[packet.length - 1].toInt()
+                    true
+                }
+            },
+            drain = { false }, release = {}, onError = failure::set, name = "stream-retry",
+            maxOwnedBytes = 9, onMediaReceived = { sizes += it; read.countDown() },
+        )
+        try {
+            pump.start()
+            assertTrue(pump.awaitStopped(5_000))
+            assertTrue(failure.get() is EOFException)
+            assertTrue(retried)
+            assertEquals(listOf(9, 1, 2), consumed)
+            assertEquals(listOf(4, 4), sizes)
+            assertEquals(0, pump.ownedBytes)
+        } finally { pump.close() }
+    }
+
+    @Test fun partialAndOversizedStreamReadsLeaveNoOwnedBytes() {
+        for (length in listOf(32, 33, MediaPacketLimits.AUDIO_PAYLOAD_BYTES + 1)) {
+            val bytes = ByteArrayOutputStream()
+            DataOutputStream(bytes).use {
+                it.writeInt(ScrcpyCodecs.AUDIO_OPUS)
+                it.writeLong(0)
+                it.writeInt(length)
+                it.writeByte(42)
+            }
+            val error = AtomicReference<Exception>()
+            val pump = MediaPacketPump(
+                ScrcpyStreamReader(bytes.toByteArray().inputStream()),
+                consume = { _, _ -> error("Incomplete packet reached decoder") },
+                drain = { false }, release = {}, onError = error::set, name = "stream-short-read",
+                maxOwnedBytes = 32,
+            )
+            try {
+                pump.start()
+                assertTrue(pump.awaitStopped(2_000))
+                if (length == 32) assertTrue(error.get() is EOFException)
+                else assertTrue(error.get() is MediaProtocolException)
+                assertEquals(if (length == 32) 32 else 0, pump.peakOwnedBytes)
+                assertEquals(0, pump.ownedBytes)
+            } finally { pump.close() }
+        }
+    }
+
+    @Test fun stoppingHalfwayThroughAStreamedPacketReleasesItsReservation() {
+        val bytes = ByteArrayOutputStream()
+        DataOutputStream(bytes).use {
+            it.writeInt(ScrcpyCodecs.VIDEO_H264)
+            it.writeLong(0)
+            it.writeInt(8192)
+            it.writeByte(42)
+        }
+        val blocked = CountDownLatch(1)
+        val input = object : ByteArrayInputStream(bytes.toByteArray()) {
+            override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+                if (available() > 0) return super.read(buffer, offset, length)
+                blocked.countDown()
+                CountDownLatch(1).await()
+                error("Expected an interrupt")
+            }
+        }
+        val failure = AtomicReference<Exception>()
+        val pump = MediaPacketPump(
+            ScrcpyStreamReader(input), consume = { _, _ -> error("Incomplete frame") },
+            drain = { false }, release = {}, onError = failure::set, name = "partial-close",
+        )
+        try {
+            pump.start()
+            assertTrue(blocked.await(2, TimeUnit.SECONDS))
+            assertEquals(8192, pump.ownedBytes)
+        } finally {
+            pump.close()
+            assertTrue(pump.awaitStopped(2_000))
+        }
+        assertNull(failure.get())
+        assertEquals(0, pump.ownedBytes)
     }
 
     @Test fun readerCopiesReusablePayloadBeforeCrossingThreads() {

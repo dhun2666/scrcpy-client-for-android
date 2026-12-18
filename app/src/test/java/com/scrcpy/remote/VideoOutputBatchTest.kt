@@ -25,6 +25,10 @@ class VideoOutputBatchTest {
         assertEquals(listOf(0 to null, 1 to null, 2 to null, 3 to VideoPresentation.Immediate), released)
         batch.finish()
         assertEquals(4, released.size)
+        batch.offer(1, 80_000)
+        batch.finish()
+        assertEquals(5, released.size)
+        assertEquals(1 to VideoPresentation.Immediate, released.last())
     }
 
     @Test fun overdueFramesCatchUpBeforeFutureFramesWithoutChangingTheirDeadlines() {
@@ -44,12 +48,12 @@ class VideoOutputBatchTest {
         var retained = 0
         var skipped = 0
         val deadlines = mutableListOf<Long>()
+        val batch = VideoOutputBatch({ pts -> VideoPresentation.At(pts * 1_000 + 200_000_000) },
+            { _, target ->
+                if (target is VideoPresentation.At) { retained++; deadlines += target.nanoTime }
+                else skipped++
+            })
         repeat(30) { burst ->
-            val batch = VideoOutputBatch({ pts -> VideoPresentation.At(pts * 1_000 + 200_000_000) },
-                { _, target ->
-                    if (target is VideoPresentation.At) { retained++; deadlines += target.nanoTime }
-                    else skipped++
-                })
             repeat(4) { frame -> batch.offer(frame, (burst * 4 + frame) * 1_000_000L / 60) }
             batch.finish()
         }

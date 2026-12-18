@@ -94,6 +94,31 @@ class ScrcpyStreamReaderTest {
     }
 
     @Test
+    fun callerOwnedPayloadsSurviveTheNextReadAndSessionHeadersNeedNoStorage() {
+        val reader = buildStream {
+            writeInt(ScrcpyCodecs.VIDEO_H264)
+            writeSessionMeta(1280, 720, false)
+            writeMediaPacket(0, true, false, byteArrayOf(1, 2, 3))
+            writeMediaPacket(77, false, true, byteArrayOf(4, 5))
+        }
+        val session = reader.readPacketInto { error("Session metadata has no payload") }
+        assertEquals(StreamPacket.Session(1280, 720, false), session)
+        val buffer = ByteArray(16) { -1 }
+        val config = reader.readPacketInto { length ->
+            assertEquals(3, length)
+            buffer
+        } as StreamPacket.Media
+        val frame = reader.readPacketInto { ByteArray(it) } as StreamPacket.Media
+        assertSame(buffer, config.data)
+        assertTrue(config.isConfig)
+        assertArrayEquals(byteArrayOf(1, 2, 3), config.copyOfPayload())
+        assertEquals(-1, buffer[3].toInt())
+        assertEquals(77L, frame.pts)
+        assertTrue(frame.isKeyFrame)
+        assertArrayEquals(byteArrayOf(4, 5), frame.copyOfPayload())
+    }
+
+    @Test
     fun payloadBufferIsReusedAcrossPackets() {
         // Documents the contract the decoder relies on: the array is shared and only `length`
         // bytes are valid, so anything kept beyond the next read has to be copied.
