@@ -52,7 +52,8 @@ internal class PcmPlayback(
     private val running = AtomicBoolean(true)
     private val started = AtomicBoolean(false)
     private val writtenFrames = AtomicLong()
-    private val resetRevision = AtomicLong()
+    // Serialize timeline updates with resets. Never hold this lock across a native output call.
+    private val timeline = Any()
     private val chunk = ByteArray((sampleRate / 100).coerceAtLeast(1) * frameSize)
     private val thread = Thread(::run, "scrcpy-audio-playback").apply { isDaemon = true }
 
@@ -68,12 +69,16 @@ internal class PcmPlayback(
     fun offer(data: ByteArray, length: Int, ptsUs: Long? = null): Boolean = buffer.offer(data, length, ptsUs)
 
     fun resetTimeline() {
-        buffer.discardQueued()
-        clock?.reset()
-        resetRevision.incrementAndGet()
+        synchronized(timeline) { resetTimelineLocked() }
     }
 
-    fun stats() = PcmPlaybackStats(buffer.queuedFrames, writtenFrames.get(), buffer.droppedFrames)
+    private fun resetTimelineLocked() {
+        buffer.discardQueued()
+        clock?.reset()
+    }
+
+    val droppedFrames: Long get() = buffer.droppedFrames
+    fun stats() = buffer.stats(writtenFrames.get())
 
     private fun run() {
         raisePriority()
@@ -88,19 +93,22 @@ internal class PcmPlayback(
             sink.play()
             var playing = false
             var outputFrames = 0L
-            var appliedReset = resetRevision.get()
+            var appliedReset = buffer.discardRevision
             var underruns = sink.presentation()?.underruns ?: 0
             var lastRecovery = 0L
             var recoveryTransition = false
             var outputRouteId: Int? = null
             while (running.get()) {
-                val reset = resetRevision.get()
+                val reset = buffer.discardRevision
                 if (reset != appliedReset) {
                     sink.reset()
-                    clock?.reset()
+                    // The first route observed after flushing is the new baseline.
+                    outputRouteId = null
                     outputFrames = 0
                     transition?.reset()
                     appliedReset = reset
+                    recoveryTransition = false
+                    lastRecovery = 0L
                     underruns = sink.presentation()?.underruns ?: 0
                 }
                 val nextMute = muted()
@@ -113,17 +121,17 @@ internal class PcmPlayback(
                 val routeChanged = routeId != null && outputRouteId != null && routeId != outputRouteId
                 if (routeId != null) outputRouteId = routeId
                 if (routeChanged) {
-                    // Switching between already-connected outputs need not emit a device-added event.
-                    buffer.discardQueued()
-                    sink.reset()
-                    clock?.reset()
-                    outputFrames = 0
-                    transition?.reset()
-                    underruns = sink.presentation()?.underruns ?: 0
+                    // Switching between already-connected outputs may have no device event.
+                    // A callback during presentation() already invalidated the previous route.
+                    synchronized(timeline) {
+                        if (buffer.discardRevision == appliedReset) resetTimelineLocked()
+                    }
                     continue
                 }
                 val now = System.nanoTime()
-                clock?.observe(position, stats(), now)
+                if (clock != null) synchronized(timeline) {
+                    if (buffer.discardRevision == appliedReset) clock.observe(position, stats(), now)
+                }
                 val recover = playing && position != null && position.underruns > underruns &&
                     now - lastRecovery > 2_000_000_000L
                 underruns = position?.underruns ?: underruns
@@ -135,22 +143,39 @@ internal class PcmPlayback(
                     chunk,
                     if (recover) (targetMillis + 20).toLong() else 20,
                     if (recover) (sampleRate * targetMillis / 1_000).coerceAtLeast(1) else 1,
+                    expectedRevision = appliedReset,
                 )
                 val count = packet.length
                 if (count == 0) continue
                 transition?.apply(chunk, count, packet.discontinuity || recoveryTransition)
                 recoveryTransition = false
-                PcmWriter.writeFully(chunk, count, running::get) { bytes, offset, length ->
+                var accepted = 0
+                PcmWriter.writeFully(chunk, count, {
+                    running.get() && buffer.discardRevision == appliedReset
+                }) { bytes, offset, length ->
                     sink.write(bytes, offset, length).also { written ->
                         if (written > 0 && written <= length) {
                             if (written % frameSize != 0) throw IOException("Unaligned PCM output write: $written")
-                            clock?.record(outputFrames, written / frameSize,
-                                packet.ptsUs?.plus(offset / frameSize * 1_000_000L / sampleRate), sampleRate)
-                            outputFrames += written / frameSize
-                            writtenFrames.addAndGet((written / frameSize).toLong())
+                            accepted += written
+                            val frames = written / frameSize
+                            writtenFrames.addAndGet(frames.toLong())
+                            if (clock != null) {
+                                val presented = sink.presentation()
+                                synchronized(timeline) {
+                                    if (buffer.discardRevision == appliedReset) {
+                                        clock.record(outputFrames, frames,
+                                            packet.ptsUs?.plus(offset / frameSize * 1_000_000L / sampleRate), sampleRate)
+                                        clock.observe(presented, stats(), System.nanoTime())
+                                    }
+                                }
+                            }
+                            outputFrames += frames
                         }
-                        clock?.observe(sink.presentation(), stats(), System.nanoTime())
                     }
+                }
+                if (buffer.discardRevision != appliedReset) {
+                    buffer.countUnwritten((count - accepted) / frameSize)
+                    continue
                 }
                 if (!playing && running.get()) {
                     playing = true

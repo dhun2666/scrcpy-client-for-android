@@ -10,6 +10,8 @@ import androidx.lifecycle.ViewModelStore
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -23,6 +25,19 @@ class ClipboardPasteTest {
     private val app = instrumentation.targetContext.applicationContext as Application
 
     @After fun clearProvider() = TestShareProvider.clear(app)
+
+    @Test fun diagnosticsRemainPlainTextForManualPasteButAreExcludedFromAutomaticSync() {
+        val report = "Device details for 127.0.0.1"
+        val clip = ClipboardKeys.diagnosticClip("Details", report)
+        assertEquals(report, clip.getItemAt(0).text)
+        assertTrue(ClipboardKeys.isSensitive(clip.description))
+        assertFalse(ClipboardKeys.shouldSyncOnReturn(
+            autosync = true, syncOnReturn = true, locked = false, cameraSession = false,
+            hasClip = true, isSensitive = ClipboardKeys.isSensitive(clip.description),
+            phoneClipAtMillis = 2, lastObservedPhoneClipAtMillis = 1, deviceClipAtMillis = null,
+        ))
+        assertFalse(ClipboardKeys.isSensitive(ClipData.newPlainText("Notes", report).description))
+    }
 
     /**
      * A clipboard item can hold only a URI, such as a file copied in a file manager. Resolving its

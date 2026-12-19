@@ -164,6 +164,11 @@ class CameraPipActivityTest {
                     assertRejected(fixture, R.string.camera_pip_busy)
                     recording.value = false
 
+                    val finishing = flow<Boolean>(fixture.model, "_recordingFinishing")
+                    finishing.value = true
+                    assertRejected(fixture, R.string.camera_pip_busy)
+                    finishing.value = false
+
                     val finished = flow<File?>(fixture.model, "_finishedRecording")
                     finished.value = original
                     assertRejected(fixture, R.string.camera_pip_busy)
@@ -390,6 +395,65 @@ class CameraPipActivityTest {
             compose.onNodeWithText(text(R.string.reconnect))
                 .assertIsDisplayed().assertIsEnabled().assertHasClickAction()
             compose.onNodeWithTag("camera-pip-status").assertDoesNotExist()
+        }
+    }
+
+    @Test fun deferredPipReentryRechecksWorkBeforeCallingAndroid() {
+        withCamera { fixture ->
+            val called = AtomicBoolean()
+            val finishing = flow<Boolean>(fixture.model, "_recordingFinishing")
+            try {
+                main {
+                    // Hold the next request until a recorder starts finalizing on the same turn.
+                    MirrorActivity::class.java.getDeclaredField("pipReentryAfter").apply {
+                        isAccessible = true
+                        setLong(fixture.activity, SystemClock.uptimeMillis() + 250L)
+                    }
+                    assertTrue(fixture.activity.requestCameraPictureInPicture { called.set(true); false })
+                    assertFalse(called.get())
+                    finishing.value = true
+                }
+                awaitMain("Deferred entry must respect a pending MP4") {
+                    fixture.model.notice.value == text(R.string.camera_pip_busy)
+                }
+                assertFalse(called.get())
+            } finally {
+                main { finishing.value = false }
+            }
+        }
+    }
+
+    @Test fun temporaryStopBeforePipEntryCallbackKeepsTheCameraOwner() {
+        withCamera { fixture ->
+            val connected = fixture.model.state.value
+            // Simulate a successful request before the platform has delivered its mode callback.
+            // The system can stop and restart the pinned task during this gap on rapid reentry.
+            main { assertTrue(fixture.activity.requestCameraPictureInPicture { true }) }
+            fixture.scenario.moveToState(Lifecycle.State.CREATED)
+            main {
+                assertFalse(fixture.activity.isFinishing)
+                assertEquals(connected, fixture.model.state.value)
+                assertFalse(field<Boolean>(fixture.model, "visible"))
+            }
+            fixture.scenario.moveToState(Lifecycle.State.RESUMED)
+            awaitMain("The same camera resumes after an interrupted transition") {
+                fixture.activity.hasWindowFocus() && field<Boolean>(fixture.model, "visible")
+            }
+            main {
+                assertEquals(connected, fixture.model.state.value)
+                assertFalse(field<Boolean>(fixture.activity, "pipCloseArmed"))
+            }
+        }
+    }
+
+    @Test fun stoppedPipEntryWithoutRestartReleasesTheHiddenCamera() {
+        withCamera { fixture ->
+            main { assertTrue(fixture.activity.requestCameraPictureInPicture { true }) }
+            fixture.scenario.moveToState(Lifecycle.State.CREATED)
+            awaitMain("A stopped camera cannot stay hidden indefinitely", timeoutMillis = 5_000) {
+                fixture.activity.isDestroyed
+            }
+            assertEquals(MirrorUiState.Disconnected, fixture.model.state.value)
         }
     }
 

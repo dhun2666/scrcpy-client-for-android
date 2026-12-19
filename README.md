@@ -6,7 +6,7 @@ Mirror and control one Android device from another over Wi-Fi. Stream video and 
 
 Install this universal APK (version code 90) on the **controller** running Android 8.0 or later. This optimized sideload build uses the same development key as the public 3.6.0 APK. Install it over 3.6.0 to keep your saved devices.
 
-**New in 3.6.2** · [Playback improvements](#playback-improvements) reduce copying and reuse memory as stream sizes change. Rotating the screen after pairing now preserves an unfinished **Add device** form. **Check connection** and **Copy diagnostic details** identify the same failed step.
+**[3.6.3 preview](CHANGELOG.md#363)** · Build 91 waits for the MP4 to finish when you disconnect, requests a fresh frame if video stalls at startup, and improves audio when you switch outputs. The download above is the published 3.6.2 build.
 
 [Connect a device](#connecting-to-a-device) · [Choose a preset](#choosing-a-preset) · [Troubleshoot](#troubleshooting) · [Documentation](#documentation) · [License](LICENSE)
 
@@ -86,6 +86,12 @@ If you turn Wireless debugging off and on, the connection port can change. The a
 - **A connection drops.** Run **Check connection** and follow the advice for the first failed step. Use **Copy diagnostic details** to include that step in a report.
 - **The screen stays black.** Unlock the target and try H.264 with **Most responsive**. If only one app is blank, it may block screen capture.
 - **The picture lags behind your gestures.** Try **Low latency** and a smaller preset. If voices and video drift apart, try **Synchronized**. Client latency measures packet receipt through rendering and excludes network transit.
+
+### Using the 3.6.3 preview
+
+- **Recording when you disconnect.** Wait for the MP4 to finish, then save, share or discard it. Sharing keeps the save option open. Save or discard the recording before starting another.
+- **No picture at startup.** Keep the mirror visible. After five seconds the client requests a fresh frame. If there is still no picture ten seconds later, the client reports a video startup timeout. The timer pauses while the mirror is hidden or waiting for a display surface.
+- **Sharing diagnostics.** The client skips copied diagnostic reports when syncing the clipboard on return. You can still paste one manually. Review device names and addresses before sharing.
 
 ### Legacy ADB over TCP (Port 5555)
 

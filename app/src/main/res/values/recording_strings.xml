@@ -3,6 +3,8 @@
     <string name="recording_action_start">Record session</string>
     <string name="recording_action_stop">Stop recording</string>
     <string name="recording_in_progress">Recording</string>
+    <string name="recording_finishing">Finishing the recording…</string>
+    <string name="recording_pending">Save or discard the previous recording first.</string>
     <string name="recording_needs_session">Connect to a device before recording.</string>
     <string name="recording_started">Recording the picture only. You choose where to keep the video when you stop.</string>
     <string name="recording_empty">Nothing was recorded. The session sent no video before recording stopped.</string>
