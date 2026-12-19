@@ -1,6 +1,5 @@
 package com.scrcpy.remote.ui
 
-import android.os.Build
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -12,16 +11,11 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
-import androidx.compose.ui.test.onAllNodesWithContentDescription
-import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
-import androidx.compose.ui.test.performTextReplacement
-import androidx.core.view.ViewCompat
-import androidx.core.view.WindowInsetsCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.scrcpy.remote.R
 import com.scrcpy.remote.data.DeviceRepository
@@ -179,24 +173,10 @@ class ConnectionHistoryUiTest {
     }
 
     private fun openActions(device: SavedDevice) {
-        compose.onNodeWithText(text(R.string.device_list_search)).performTextReplacement(device.name)
-        compose.pressDeviceSearch()
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            compose.waitUntil(timeoutMillis = 10_000) {
-                ViewCompat.getRootWindowInsets(compose.activity.window.decorView)
-                    ?.isVisible(WindowInsetsCompat.Type.ime()) != true
-            }
-        }
-        compose.waitForIdle()
-        if (compose.onAllNodesWithContentDescription(text(R.string.device_list_hide_pairing_help))
-                .fetchSemanticsNodes().isNotEmpty()
-        ) {
-            compose.onNodeWithContentDescription(text(R.string.device_list_hide_pairing_help)).performClick()
-        }
-        compose.onNodeWithTag("saved-device-list").performScrollToNode(
-            hasContentDescription(text(R.string.device_list_more_actions, device.name)),
-        )
-        compose.onNodeWithContentDescription(text(R.string.device_list_more_actions, device.name)).performClick()
+        // Search can still hold the removed device's name while the next Undo window is running.
+        val actions = hasContentDescription(text(R.string.device_list_more_actions, device.name))
+        compose.onNodeWithTag("saved-device-list").performScrollToNode(actions)
+        compose.onNode(actions).performClick()
         compose.waitForIdle()
     }
 
