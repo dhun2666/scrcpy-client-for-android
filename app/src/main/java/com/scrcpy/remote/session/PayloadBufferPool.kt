@@ -36,8 +36,8 @@ internal class PayloadBufferPool(private val maxPooledBytes: Int) {
         // payload, so the budget stays an honest bound.
         val capacity = capacityFor(length)
         synchronized(lock) {
-            val index = free.indexOfFirst { it.size == capacity }
-            if (index >= 0) {
+            for (index in free.indices) {
+                if (free[index].size != capacity) continue
                 val buffer = free.removeAt(index)
                 pooledBytes -= buffer.size
                 return buffer
@@ -49,9 +49,12 @@ internal class PayloadBufferPool(private val maxPooledBytes: Int) {
     /** Hands [buffer] back. It must not be used again by the caller. */
     fun recycle(buffer: ByteArray) {
         synchronized(lock) {
-            // Dropped rather than grown without bound: the pool exists to stop churn, not to
-            // become a second copy of the ownership budget.
-            if (closed || pooledBytes + buffer.size > maxPooledBytes) return
+            if (closed || buffer.size > maxPooledBytes) return
+            // A change of resolution can leave the entire pool holding obsolete size classes.
+            // Evict the oldest idle buffers so the current packet size can be reused too.
+            while (pooledBytes > maxPooledBytes - buffer.size) {
+                pooledBytes -= free.removeFirst().size
+            }
             free.addLast(buffer)
             pooledBytes += buffer.size
         }
@@ -73,9 +76,8 @@ internal class PayloadBufferPool(private val maxPooledBytes: Int) {
         /**
          * Rounded up to a block, so similar sizes share a buffer instead of each needing its own.
          *
-         * Deliberately not the next power of two: that wastes up to half of a large buffer, and
-         * the ownership budget charges what is actually allocated, so the waste would come
-         * straight out of how many packets may be in flight.
+         * The ownership budget counts payload bytes. Fixed steps bound the unused capacity
+         * per packet independently of the size of the payload.
          */
         fun capacityFor(length: Int): Int {
             if (length <= MINIMUM) return MINIMUM

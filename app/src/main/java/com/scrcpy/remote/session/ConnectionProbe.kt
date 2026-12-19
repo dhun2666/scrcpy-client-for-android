@@ -9,13 +9,15 @@ data class ProbeStepResult(val step: ProbeStep, val status: ProbeStatus, val err
 data class ProbeReport(val steps: List<ProbeStepResult>) {
     val firstFailure: ProbeStepResult? get() = steps.firstOrNull { it.status == ProbeStatus.FAILED }
     val passed: Boolean get() = steps.all { it.status == ProbeStatus.PASSED }
-    val diagnosis: ConnectionDiagnosis? get() = firstFailure?.let { failure ->
-        val stage = when (failure.step) {
+    val failureStage: CheckupStage? get() = firstFailure?.let { failure ->
+        when (failure.step) {
             ProbeStep.NETWORK -> CheckupStage.REACH
             ProbeStep.ADB_AUTHORIZATION -> CheckupStage.AUTHORIZE
             ProbeStep.SERVER -> CheckupStage.DEPLOY
         }
-        failure.error?.let { ConnectionDiagnoser.diagnose(it, stage) }
+    }
+    val diagnosis: ConnectionDiagnosis? get() = firstFailure?.let { failure ->
+        failure.error?.let { ConnectionDiagnoser.diagnose(it, failureStage) }
     }
 
     companion object {

@@ -128,8 +128,9 @@ class MainViewModel @JvmOverloads constructor(
                 if (serial != checkSerial) return@launch
                 val failure = report.firstFailure
                 val details = failure?.error?.let { error ->
+                    val diagnosis = ConnectionDiagnoser.diagnose(error, report.failureStage)
                     DiagnosticReport.build(device.host, device.port, error,
-                        ConnectionDiagnoser.diagnose(error).category, null, "")
+                        diagnosis.category, report.failureStage, "")
                 }
                 _connectionCheck.value = ConnectionCheckState(name, report, running = false, details = details)
             } catch (e: CancellationException) {
@@ -139,8 +140,10 @@ class MainViewModel @JvmOverloads constructor(
                 val report = ProbeReport(ProbeStep.entries.mapIndexed { i, step ->
                     ProbeStepResult(step, if (i == 0) ProbeStatus.FAILED else ProbeStatus.SKIPPED, if (i == 0) e else null)
                 })
+                val diagnosis = ConnectionDiagnoser.diagnose(e, report.failureStage)
                 _connectionCheck.value = ConnectionCheckState(name, report, running = false,
-                    details = DiagnosticReport.build(device.host, device.port, e, ConnectionDiagnoser.diagnose(e).category, null, ""))
+                    details = DiagnosticReport.build(device.host, device.port, e,
+                        diagnosis.category, report.failureStage, ""))
             }
         }
         checkJob = job

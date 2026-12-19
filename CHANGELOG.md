@@ -1,10 +1,19 @@
 # Changelog
 
-## Unreleased
+## 3.6.2
 
 ### Performance
-- Read audio and video packets directly into reusable decoder queue buffers, removing one full payload copy per packet.
-- Reuse the video output handler and latency sampling buffers to reduce allocations during playback.
+- Read audio and video directly into reusable queue buffers and reuse the video output handler and latency sampling arrays.
+- Replace idle buffers when packet sizes change so the pool can reuse smaller packets after a large stream fills it.
+- Keep frame timestamps and sizes in fixed arrays. Expire FPS and bitrate samples together, including when playback pauses.
+
+### Fixed
+- Preserve blank and partially typed device drafts when rotating after pairing. Validation still runs when saving a device.
+- Report the same failed step in Check connection and copied diagnostics, including disconnects after authorization.
+
+### Validation
+- Cover fragmented H.264 and AAC streams with the actual packet reader and Android codecs.
+- Check buffer reuse, frame counter wraparound and late render callbacks. Run `./gradlew :app:benchmarkPlayback` to measure JVM allocations.
 
 ## 3.6.0
 

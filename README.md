@@ -2,13 +2,13 @@
 
 Mirror and control one Android device from another over Wi-Fi. Stream video and audio, send files, and manage apps from your phone or tablet.
 
-**[Download the v3.6.0 APK](https://github.com/dhun2666/scrcpy-client-for-android/releases/download/v3.6.0/scrcpy-client-for-android-v3.6.0-universal.apk)** · [SHA-256 checksum](https://github.com/dhun2666/scrcpy-client-for-android/releases/download/v3.6.0/scrcpy-client-for-android-v3.6.0-universal.apk.sha256) · [Release notes](https://github.com/dhun2666/scrcpy-client-for-android/releases/tag/v3.6.0)
+**[Download the v3.6.2 APK](https://github.com/dhun2666/scrcpy-client-for-android/releases/download/v3.6.2/scrcpy-client-for-android-v3.6.2-universal.apk)** · [SHA-256 checksum](https://github.com/dhun2666/scrcpy-client-for-android/releases/download/v3.6.2/scrcpy-client-for-android-v3.6.2-universal.apk.sha256) · [Release notes](https://github.com/dhun2666/scrcpy-client-for-android/releases/tag/v3.6.2)
 
-Install the universal APK on the **controller** (Android 8.0 or later). This optimized sideload build uses the project’s development key.
+Install this universal APK (version code 90) on the **controller** running Android 8.0 or later. This optimized sideload build uses the same development key as the public 3.6.0 APK. Install it over 3.6.0 to keep your saved devices.
 
-The public APK is **v3.6.0** (version code 88). To try the [unreleased playback improvements](#playback-improvements), [build from `main`](#building--testing).
+**New in 3.6.2** · [Playback improvements](#playback-improvements) reduce copying and reuse memory as stream sizes change. Rotating the screen after pairing now preserves an unfinished **Add device** form. **Check connection** and **Copy diagnostic details** identify the same failed step.
 
-[Connect a device](#connecting-to-a-device) · [Features](#highlights) · [Documentation](#documentation) · [Apache-2.0 license](LICENSE)
+[Connect a device](#connecting-to-a-device) · [Choose a preset](#choosing-a-preset) · [Troubleshoot](#troubleshooting) · [Documentation](#documentation) · [License](LICENSE)
 
 > Scrcpy Android is an independent open-source client for [scrcpy](https://github.com/Genymobile/scrcpy). It is not affiliated with, endorsed by, or sponsored by Genymobile, Romain Vimont, or Google LLC. Android is a trademark of Google LLC.
 
@@ -23,26 +23,36 @@ The public APK is **v3.6.0** (version code 88). To try the [unreleased playback 
 
 ## Highlights
 
-- **Wireless Debugging & ADB/TCP:** Built-in six-digit and **QR-code SPAKE2 pairing** (`_adb-tls-pairing._tcp`) plus TLS 1.3 connection support for Android 11+, automatic mDNS (`_adb-tls-connect._tcp`) port discovery when wireless debugging ports rotate, plus legacy TCP (`5555`) support on trusted local networks.
-- **Low-Latency Video & Picture-in-Picture:** Hardware `MediaCodec` decoding (`H.264`, `H.265`, `AV1`, `VP8`, `VP9`), unbuffered gesture dispatch, local up-to-8x magnification & two-finger pan, camera viewfinder mirroring with **Picture-in-Picture (PiP)**, virtual displays, and **Adaptive Desktop** (`flex_display` + live resize).
-- **Full Audio Pipeline (11 Sources):** `Opus`, `AAC`, `FLAC`, and raw `PCM` audio with selectable capture sources (`device`, `playback` with optional on-device duplication on Android 14+, `mic` presets, and call sources where permitted), optional background audio playback, and opt-in audio/video presentation-clock synchronization.
-- **Mid-Session Switching (`Picture & sound`):** Switch video codec, audio codec, or audio source on the fly with one reconnect and automatic rollback if a target encoder rejects the new configuration.
-- **Input Modes:** Direct multi-touch, **Precision Pad** (virtual trackpad pointer with tap, drag-lock, two-finger scroll, and speed steps for small targets), **Live Keyboard** (real-time IME synchronization including Hangul/CJK composition, navigation/editing key row, plus Draft mode), physical keyboard/mouse forwarding, bidirectional clipboard sync, and **Input Lock** for view-only sessions.
-- **Screenshots & MP4 Recording with Sound:** Lossless packet-muxed MP4 screen recording (with synchronized AAC audio) and surface `PixelCopy` PNG screenshots, saved via Android's Storage Access Framework or shared directly through a narrowly scoped `FileProvider`.
-- **File Push & APK / Split-Bundle Installer:** Stream files to the remote `Download` folder with collision-safe naming and cancellation, or install single `.apk` packages and split bundles (`.apks`, `.xapk`, `.apkm`, split-APK `.zip`) matched to the target device's ABI, screen density, SDK, and locales via `pm install-create` sessions.
-- **Diagnostics & Connection Health:** Step-by-step connection checkup with per-stage timing, per-device connection failure history, live FPS / bitrate / socket-to-surface p50 & p95 client latency telemetry, and 60-second quality trend sparklines.
-- **Portable Backups & Deep Links:** Versioned JSON profile export/import with conflict previews and 5-snapshot local rollback history, home-screen pinned shortcuts, and validated `scrcpy://` connection links.
+- **Connect over Wi-Fi** with a QR code or six-digit code on Android 11+. The client can rediscover the connection port using mDNS. Legacy ADB over TCP is also available.
+- **Mirror a screen or camera** with picture-in-picture, up to 8× zoom, virtual displays and Adaptive Desktop. Video options include H.264, H.265, AV1, VP8 and VP9, depending on device support.
+- **Control the other device** with touch, Precision Pad, Live Keyboard, a physical keyboard or a mouse. Use Input Lock for viewing only. Clipboard synchronization is optional.
+- **Listen and record** with device audio, playback capture or microphone sources where supported. Choose Opus, AAC, FLAC or raw PCM. Save PNG screenshots and MP4 recordings with AAC audio.
+- **Adjust Picture & sound** during a session. The client reconnects with the new codec or audio source and can roll back if the encoder rejects the change.
+- **Send files and install apps** from APKs or split bundles. Export device profiles, preview conflicts before importing, and restore a previous backup.
+- **Check session quality** with live FPS, bitrate and client latency, a 60-second trend view and a history of failed connections.
+
+## Choosing a preset
+
+Under **Responsiveness**, start with **Balanced**. Each preset sets a maximum video size, bitrate and frame rate. Actual results depend on the devices and network.
+
+| Preset | Longest edge | Video bitrate | FPS limit | Suggested use |
+| --- | ---: | ---: | ---: | --- |
+| Most responsive | 960 px | 4 Mbps | 60 | Fast controls or a busy Wi-Fi network |
+| Balanced | 1,600 px | 8 Mbps | 60 | Everyday mirroring |
+| Best picture | 2,560 px | 16 Mbps | 60 | Small text and detail on a strong connection |
+
+For interactive control, set **Playback timing** to **Low latency**. For watching video, try **Synchronized**. It can delay the picture to match the audio. Reconnect after changing saved settings.
 
 ## Playback improvements
 
-The stream reader on `main` writes audio and video directly into the decoder queue’s reusable buffers, saving one full copy per packet. The video decoder reuses its output handler, and the latency display reuses its sorting arrays.
+The stream reader writes audio and video directly into reusable decoder queue buffers, removing one payload copy per packet. The pool can now replace idle buffers when packet sizes change. Frame and bitrate counters use fixed arrays and count the same one-second window, up to 512 recent packets. The decoder reuses its output handler and the latency meter reuses its sorting arrays.
 
 | Memory allocated | Before | After |
 | --- | ---: | ---: |
 | Per packet on the reader thread | 151 B | 120 B |
 | Per latency snapshot (300 frames) | 19,538 B | 64 B |
 
-These [JDK 17 measurements](https://github.com/dhun2666/scrcpy-client-for-android/pull/2) cover memory allocations in two parts of the client. Frame rate, battery use, and end-to-end latency on phones still need separate measurements.
+These [earlier JDK 17 measurements](https://github.com/dhun2666/scrcpy-client-for-android/pull/2) cover the reader and latency display. To measure the current build, run `./gradlew :app:benchmarkPlayback` with HotSpot JDK 17 and the [Android SDK](#prerequisites). The [benchmark](tools/PlaybackAllocationBenchmark.java) checks packet contents and reports allocations after warmup. Results vary by JVM. Measuring battery use, FPS or end-to-end delay requires a device.
 
 ## Documentation
 
@@ -69,6 +79,13 @@ Only connect to devices you own or are explicitly authorized to control on a tru
 4. Tap **Connect** next to the saved device.
 
 If you turn Wireless debugging off and on, the connection port can change. The app tries to rediscover it over mDNS for saved ports other than `5555`. If discovery fails, update the port in the saved device to match the target’s **Wireless debugging** screen.
+
+### Troubleshooting
+
+- **Pairing succeeds but connection fails.** Compare the saved port with **IP address & port** on the target’s main **Wireless debugging** screen. The temporary pairing port expires.
+- **A connection drops.** Run **Check connection** and follow the advice for the first failed step. Use **Copy diagnostic details** to include that step in a report.
+- **The screen stays black.** Unlock the target and try H.264 with **Most responsive**. If only one app is blank, it may block screen capture.
+- **The picture lags behind your gestures.** Try **Low latency** and a smaller preset. If voices and video drift apart, try **Synchronized**. Client latency measures packet receipt through rendering and excludes network transit.
 
 ### Legacy ADB over TCP (Port 5555)
 

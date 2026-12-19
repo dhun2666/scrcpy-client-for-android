@@ -73,6 +73,19 @@ object SettingsCodec {
         return json.encodeToString(devices)
     }
 
+    /**
+     * Encodes a device editor draft for instance state, without requiring it to be valid yet.
+     * Pairing can open the editor with an empty optional name, and the user can clear any field
+     * before rotating. Saved devices still go through [encodeDevices] and remain validated; this
+     * path only lets Android recreate the screen without losing the half-typed draft.
+     */
+    fun encodeDeviceDraft(device: SavedDevice): String = json.encodeToString(device)
+
+    /** Restores a device draft, returning null for malformed or incompatible instance state. */
+    fun decodeDeviceDraft(raw: String): SavedDevice? = runCatching {
+        json.decodeFromString<SavedDevice>(raw)
+    }.getOrNull()
+
     /** Whether a stored entry carries its own id, rather than relying on the generated default. */
     private fun hasIdentifier(element: JsonElement): Boolean {
         val id = (element as? JsonObject)?.get("id") as? JsonPrimitive ?: return false

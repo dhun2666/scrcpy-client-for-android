@@ -125,6 +125,41 @@ class ConnectionDiagnosisTest {
         assertNotNull(failed.diagnosis)
     }
 
+    @Test fun probeFailureStageDrivesBothDiagnosisAndCopiedDetails() {
+        val report = ConnectionProbe(
+            network = {},
+            authorization = {},
+            server = { throw ConnectException("refused after authorization") },
+        ).run()
+        assertEquals(CheckupStage.DEPLOY, report.failureStage)
+        val diagnosis = report.diagnosis
+        assertNotNull(diagnosis)
+        val details = DiagnosticReport.build(
+            "192.0.2.10", 5555, report.firstFailure!!.error!!,
+            diagnosis!!.category, report.failureStage, "",
+        )
+        assertTrue(details.contains("Stage: DEPLOY"))
+        assertEquals(diagnosis.category, ConnectionDiagnoser.diagnose(
+            report.firstFailure!!.error!!, report.failureStage).category)
+    }
+
+    @Test fun earlyTransportFailureKeepsReachStageInDetails() {
+        val report = ConnectionProbe(
+            network = { throw ConnectException("no route") },
+            authorization = { error("must not run") },
+            server = { error("must not run") },
+        ).run()
+        assertEquals(CheckupStage.REACH, report.failureStage)
+        val diagnosis = report.diagnosis!!
+        val details = DiagnosticReport.build(
+            "192.0.2.10", 5555, report.firstFailure!!.error!!,
+            diagnosis.category, report.failureStage, "",
+        )
+        assertTrue(details.contains("Stage: REACH"))
+        assertEquals(diagnosis.cause, ConnectionDiagnoser.diagnose(
+            report.firstFailure!!.error!!, CheckupStage.REACH).cause)
+    }
+
     @Test fun probeReportsProgress() {
         val updates = mutableListOf<List<ProbeStatus>>()
         ConnectionProbe({}, {}, {}).run { updates += it.steps.map { s -> s.status } }

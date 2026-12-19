@@ -108,8 +108,8 @@ android {
         applicationId = "com.scrcpy.remote"
         minSdk = 26
         targetSdk = 36
-        versionCode = 88
-        versionName = "3.6.0"
+        versionCode = 90
+        versionName = "3.6.2"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "PUBLISHER_NAME", buildConfigString(publisherName))
         buildConfigField("String", "PUBLISHER_EMAIL", buildConfigString(publisherEmail))
@@ -233,6 +233,13 @@ tasks.withType<Test>().configureEach {
         .withPropertyName("runtimeInventory").withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.dir(root.dir("third_party/libadb/src/main/assets"))
         .withPropertyName("libadbNotices").withPathSensitivity(PathSensitivity.RELATIVE)
+}
+
+tasks.register<JavaExec>("benchmarkPlayback") {
+    group = "verification"
+    description = "Measure host JVM allocations during simulated playback."
+    classpath = tasks.named<Test>("testDebugUnitTest").get().classpath
+    mainClass.set(rootProject.file("tools/PlaybackAllocationBenchmark.java").absolutePath)
 }
 
 dependencies {

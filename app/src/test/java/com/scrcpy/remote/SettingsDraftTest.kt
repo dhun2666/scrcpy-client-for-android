@@ -1,6 +1,7 @@
 package com.scrcpy.remote
 
 import com.scrcpy.remote.data.MirrorSettings
+import com.scrcpy.remote.data.SavedDevice
 import com.scrcpy.remote.data.SettingsCodec
 import com.scrcpy.remote.data.SettingsValidation
 import org.junit.Assert.assertEquals
@@ -59,5 +60,28 @@ class SettingsDraftTest {
     @Test fun aDraftThatIsNotSettingsAtAllIsRefusedRatherThanCrashing() {
         assertEquals(null, SettingsCodec.decodeDraft("not json"))
         assertEquals(null, SettingsCodec.decodeDraft(""))
+    }
+
+    @Test fun aPairedDeviceWithAnEmptyOptionalNameSurvivesInstanceState() {
+        // QR pairing opens Add device before the user types the optional name. The old saver
+        // called the validating saved-device encoder and threw during onSaveInstanceState.
+        val draft = SavedDevice(id = "paired-draft", name = "", host = "192.0.2.10", port = 37123)
+        assertTrue(SettingsValidation.deviceError(draft) != null)
+        val restored = SettingsCodec.decodeDeviceDraft(SettingsCodec.encodeDeviceDraft(draft))
+        assertEquals(draft, restored)
+    }
+
+    @Test fun everyHalfTypedDeviceFieldSurvivesWithoutWeakeningSavedValidation() {
+        val draft = SavedDevice(id = "draft", name = "", host = "", port = 0)
+        assertEquals(draft, SettingsCodec.decodeDeviceDraft(SettingsCodec.encodeDeviceDraft(draft)))
+        assertThrows(IllegalArgumentException::class.java) {
+            SettingsCodec.encodeDevices(listOf(draft))
+        }
+    }
+
+    @Test fun malformedDeviceInstanceStateIsIgnoredRatherThanCrashing() {
+        assertEquals(null, SettingsCodec.decodeDeviceDraft("not json"))
+        assertEquals(null, SettingsCodec.decodeDeviceDraft(""))
+        assertEquals(null, SettingsCodec.decodeDeviceDraft("{}"))
     }
 }

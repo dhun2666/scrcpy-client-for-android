@@ -40,8 +40,10 @@ class LiveControlsTest {
     @Test fun theMeterReportsKilobitsOverTheLastSecond() {
         var now = 0L
         val meter = VideoFrameMeter { now }
-        repeat(10) { meter.received(12_500); now += 100_000_000 } // 125 kB over 1 s
+        repeat(10) { now += 100_000_000; meter.received(12_500) } // 125 kB over 1 s
         assertEquals(1000, meter.snapshot().receivedKbps)
+        now += 100_000_000
+        assertEquals(900, meter.snapshot().receivedKbps)
         now += 2_000_000_000
         assertEquals(0, meter.snapshot().receivedKbps)
     }

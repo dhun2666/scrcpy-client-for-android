@@ -1809,10 +1809,7 @@ internal fun DeviceRow(
     }
 }
 
-private val SavedDeviceDraftSaver = Saver<SavedDevice?, String>(
-    save = { SettingsCodec.encodeDevices(listOfNotNull(it)) },
-    restore = {
-        val decoded = SettingsCodec.decodeDevices(it)
-        decoded.value.singleOrNull()?.takeIf { decoded.issues.isEmpty() }
-    },
+internal val SavedDeviceDraftSaver = Saver<SavedDevice?, String>(
+    save = { it?.let(SettingsCodec::encodeDeviceDraft).orEmpty() },
+    restore = { raw -> raw.takeIf { it.isNotEmpty() }?.let(SettingsCodec::decodeDeviceDraft) },
 )

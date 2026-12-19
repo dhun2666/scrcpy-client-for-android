@@ -86,6 +86,42 @@ class PayloadBufferPoolTest {
         assertTrue("${pool.retainedBytes}", pool.retainedBytes <= limit)
     }
 
+    @Test fun aFullPoolAdaptsWhenTheStreamSwitchesToSmallerPackets() {
+        val pool = PayloadBufferPool(8 * 1024 * 1024)
+        val old = pool.acquire(4 * 1024 * 1024)
+        val newer = pool.acquire(4 * 1024 * 1024)
+        pool.recycle(old)
+        pool.recycle(newer)
+        val small = pool.acquire(16 * 1024)
+        pool.recycle(small)
+        repeat(1_000) {
+            val next = pool.acquire(16 * 1024)
+            assertSame(small, next)
+            pool.recycle(next)
+        }
+        assertEquals(newer.size + small.size, pool.retainedBytes)
+        assertSame(newer, pool.acquire(newer.size))
+    }
+
+    @Test fun anOversizedReturnCannotEvictReusableBuffers() {
+        val pool = PayloadBufferPool(16 * 1024)
+        val small = pool.acquire(100)
+        pool.recycle(small)
+        pool.recycle(pool.acquire(17 * 1024))
+        assertSame(small, pool.acquire(100))
+        assertEquals(0, pool.retainedBytes)
+    }
+
+    @Test fun aLargeReturnCanReplaceSeveralIdleBuffers() {
+        val pool = PayloadBufferPool(16 * 1024)
+        List(4) { pool.acquire(100) }.forEach(pool::recycle)
+        val large = pool.acquire(16 * 1024)
+        pool.recycle(large)
+        assertEquals(1, pool.size)
+        assertEquals(large.size, pool.retainedBytes)
+        assertSame(large, pool.acquire(large.size))
+    }
+
     @Test fun closingReleasesEverythingHeldAndDropsLateReturns() {
         val pool = PayloadBufferPool(1 shl 20)
         val inFlight = pool.acquire(1000)
