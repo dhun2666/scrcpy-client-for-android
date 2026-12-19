@@ -104,6 +104,7 @@ import com.scrcpy.remote.scrcpy.ControlMessage
 import com.scrcpy.remote.ui.screenshot.ArtefactSharing
 import com.scrcpy.remote.session.ApkInstall
 import com.scrcpy.remote.session.AudioState
+import com.scrcpy.remote.session.ClipboardKeys
 import com.scrcpy.remote.session.DeviceAppPages
 import com.scrcpy.remote.session.MirrorSessionService
 import com.scrcpy.remote.session.MirrorUiState
@@ -160,10 +161,11 @@ class MirrorActivity : ComponentActivity() {
         if (artefactWorkPending()) exitAfterRecording = true else finish()
     }
 
-    /** A recording offer or its save, or a screenshot being captured, chosen for, saved or shared. */
+    /** Keep the owner through MP4 finalization, the save offer and any copy or screenshot. */
     private fun artefactWorkPending(): Boolean {
         val capture = screenshots.state.value
-        return viewModel.finishedRecording.value != null || viewModel.recordingSaveInProgress.value ||
+        return viewModel.recordingFinishing.value || viewModel.finishedRecording.value != null ||
+            viewModel.recordingSaveInProgress.value ||
             capture.busy || capture.pendingToken != null || capture.shareFile != null
     }
 
@@ -204,11 +206,8 @@ class MirrorActivity : ComponentActivity() {
         resumed && !hideSessionTools && !isInPictureInPictureMode && !isFinishing
 
     private fun pipWorkPending(): Boolean {
-        val capture = screenshots.state.value
-        return viewModel.recording.value || viewModel.finishedRecording.value != null ||
-            viewModel.recordingSaveInProgress.value || viewModel.fileTransfer.value.running ||
-            viewModel.transferHoldsProcess.value || capture.busy || capture.pendingToken != null ||
-            capture.shareFile != null || documentPickerOpen || shareChooserOpen
+        return viewModel.recording.value || artefactWorkPending() || viewModel.fileTransfer.value.running ||
+            viewModel.transferHoldsProcess.value || documentPickerOpen || shareChooserOpen
     }
 
     private fun pipBlocked(): CameraPipPolicy.Blocked? {
@@ -563,10 +562,11 @@ class MirrorActivity : ComponentActivity() {
         lifecycleScope.launch {
             // Finishing was deferred because a recording or screenshot was still being kept; once
             // nothing the user asked to keep is in flight there is nothing left to stay for.
-            combine(viewModel.finishedRecording, viewModel.recordingSaveInProgress, screenshots.state) { _, _, _ ->
+            combine(viewModel.recordingFinishing, viewModel.finishedRecording,
+                viewModel.recordingSaveInProgress, screenshots.state) { _, _, _, _ ->
                 artefactWorkPending()
             }.collect { pending ->
-                if (!pending && exitAfterRecording) {
+                if (exitAfterRecording && !pending) {
                     exitAfterRecording = false
                     finish()
                 }
@@ -753,7 +753,7 @@ class MirrorActivity : ComponentActivity() {
         pipCloseArmed = false
         pipEntryRequested = false
         viewModel.disconnect()
-        if (viewModel.finishedRecording.value != null) {
+        if (viewModel.recordingFinishing.value || viewModel.finishedRecording.value != null) {
             exitAfterRecording = true
         } else if (pendingMirrorIntent == null &&
             !screenshots.state.value.busy && screenshots.state.value.pendingToken == null &&
@@ -907,6 +907,7 @@ private fun MirrorScreen(
     val failureReport by viewModel.failureReport.collectAsState()
     var showDiagnosis by rememberSaveable { mutableStateOf(false) }
     val recording by viewModel.recording.collectAsState()
+    val recordingFinishing by viewModel.recordingFinishing.collectAsState()
     val recordingStatus by viewModel.recordingStatus.collectAsState()
     val recordingSaveInProgress by viewModel.recordingSaveInProgress.collectAsState()
     val desktopResizing by viewModel.desktopResizing.collectAsState()
@@ -982,7 +983,7 @@ private fun MirrorScreen(
         showCameras || showStreamChoices || showDetails || confirmLeave || showDeviceSettings ||
         savingDeviceSettings || confirmApplySettings || soundChoice != null ||
         appOffer != null || installOutcome != null
-    val pipWorkPending = recording || finishedRecording != null || recordingSaveInProgress ||
+    val pipWorkPending = recording || recordingFinishing || finishedRecording != null || recordingSaveInProgress ||
         transfer.running || transferHold || capture.busy || capture.pendingToken != null ||
         capture.shareFile != null || externalActivityOpen
     SideEffect { onPipDialogChanged(dialogOpen) }
@@ -1127,7 +1128,8 @@ private fun MirrorScreen(
 
             MirrorUiState.Disconnected -> if (hideSessionTools) {
                 CameraPipStatus(R.string.camera_pip_disconnected)
-            } else Text(stringResource(R.string.disconnected), color = Color.White)
+            } else Text(stringResource(if (recordingFinishing) R.string.recording_finishing else R.string.disconnected),
+                color = Color.White)
 
             is MirrorUiState.Connected -> if (hideSessionTools && activeSettings?.camera == null) {
                 CameraPipStatus(R.string.camera_pip_failed)
@@ -1711,7 +1713,7 @@ private fun MirrorConnectionDetails(
             // Copy diagnostics only to the controller's clipboard.
             val clipboard = context.getSystemService(android.content.ClipboardManager::class.java)
             clipboard?.setPrimaryClip(
-                android.content.ClipData.newPlainText(resources.getString(R.string.details_title), text))
+                ClipboardKeys.diagnosticClip(resources.getString(R.string.details_title), text))
             viewModel.showNotice(resources.getString(R.string.details_copied))
             onDismiss()
         },

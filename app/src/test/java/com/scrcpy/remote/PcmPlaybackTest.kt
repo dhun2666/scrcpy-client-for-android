@@ -282,12 +282,80 @@ class PcmPlaybackTest {
             resume.countDown()
             await { resets.get() == 1 }
             playback.offer(frames(60, 10), 20)
-            await { playback.stats().writtenFrames == 20L }
+            // The in-flight write accepted two frames. Its remaining eight belong to the old route.
+            await { playback.stats().writtenFrames >= 12L }
             playback.close()
             assertTrue(playback.awaitStopped(2_000))
-            assertArrayEquals(frames(0, 10) + frames(60, 10), output.samples.toByteArray())
+            assertArrayEquals(frames(0, 2) + frames(60, 10), output.samples.toByteArray())
+            assertEquals(12L, playback.stats().writtenFrames)
+            assertEquals(58L, playback.stats().droppedFrames)
             assertEquals(setOf("scrcpy-audio-playback"), output.threads.toSet())
             assertNull(errors.get())
+        } finally { resume.countDown(); playback.close(); assertTrue(playback.awaitStopped(2_000)) }
+    }
+
+    @Test fun resetBetweenOutputPositionAndPollFlushesBeforeWritingNewAudio() {
+        val atPosition = CountDownLatch(1)
+        val resume = CountDownLatch(1)
+        val events = CopyOnWriteArrayList<String>()
+        val output = object : Output() {
+            var polls = 0
+            override fun presentation(): PcmPresentation {
+                if (++polls == 2) {
+                    atPosition.countDown()
+                    check(resume.await(3, TimeUnit.SECONDS))
+                }
+                return PcmPresentation(0, System.nanoTime(), false, 0)
+            }
+            override fun reset() { events += "reset" }
+            override fun write(data: ByteArray, offset: Int, length: Int): Int {
+                events += "write"
+                return super.write(data, offset, length)
+            }
+        }
+        val error = AtomicReference<Exception>()
+        val playback = PcmPlayback(1_000, 2, 50, { output }, { false }, {}, error::set)
+        try {
+            playback.start()
+            assertTrue(atPosition.await(2, TimeUnit.SECONDS))
+            playback.resetTimeline()
+            playback.offer(frames(24, 2), 4)
+            resume.countDown()
+            await { playback.stats().writtenFrames == 2L && events.size >= 2 }
+            assertEquals(listOf("reset", "write"), events.toList())
+            assertArrayEquals(frames(24, 2), output.samples.toByteArray())
+            assertNull(error.get())
+        } finally { resume.countDown(); playback.close(); assertTrue(playback.awaitStopped(2_000)) }
+    }
+
+    @Test fun routeCallbackAndPositionChangeDoNotDiscardTheFirstChunkTwice() {
+        val readingRoute = CountDownLatch(1)
+        val resume = CountDownLatch(1)
+        val resets = AtomicInteger()
+        val output = object : Output() {
+            var polls = 0
+            override fun presentation(): PcmPresentation {
+                if (++polls == 3) {
+                    readingRoute.countDown()
+                    check(resume.await(3, TimeUnit.SECONDS))
+                }
+                return PcmPresentation(0, System.nanoTime(), false, 0, outputRouteId = if (polls < 3) 1 else 2)
+            }
+            override fun reset() { resets.incrementAndGet() }
+        }
+        val error = AtomicReference<Exception>()
+        val playback = PcmPlayback(1_000, 2, 50, { output }, { false }, {}, error::set)
+        try {
+            playback.start()
+            assertTrue(readingRoute.await(2, TimeUnit.SECONDS))
+            playback.resetTimeline()
+            playback.offer(frames(24, 2), 4)
+            resume.countDown()
+            await { playback.stats().writtenFrames + playback.stats().droppedFrames >= 2L }
+            assertEquals(0L, playback.stats().droppedFrames)
+            assertEquals(1, resets.get())
+            assertArrayEquals(frames(24, 2), output.samples.toByteArray())
+            assertNull(error.get())
         } finally { resume.countDown(); playback.close(); assertTrue(playback.awaitStopped(2_000)) }
     }
 

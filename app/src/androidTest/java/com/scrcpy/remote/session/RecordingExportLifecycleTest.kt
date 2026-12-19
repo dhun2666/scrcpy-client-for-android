@@ -40,6 +40,22 @@ class RecordingExportLifecycleTest {
         }
     }
 
+    @Test fun failedExportAfterTeardownPreservesARecoverableCopy() {
+        withBlockedExport(failAfterOpen = true) { model, store, source, payload, _, release ->
+            val movies = requireNotNull(app.getExternalFilesDir(android.os.Environment.DIRECTORY_MOVIES))
+            val recovered = File(movies, "recovered-${source.name}")
+            try {
+                instrumentation.runOnMainSync { store.clear() }
+                release.countDown()
+                awaitJob(model)
+                assertArrayEquals(payload, recovered.readBytes())
+                assertFalse(source.exists())
+            } finally {
+                recovered.delete()
+            }
+        }
+    }
+
     @Test fun discardingWhileAnExportIsOpeningCannotRemoveItsSource() {
         withBlockedExport { model, _, source, payload, output, release ->
             instrumentation.runOnMainSync { model.consumeFinishedRecording(keep = false) }
@@ -193,6 +209,7 @@ class RecordingExportLifecycleTest {
     }
 
     private fun withBlockedExport(
+        failAfterOpen: Boolean = false,
         assertions: (MirrorViewModel, ViewModelStore, File, ByteArray, File, CountDownLatch) -> Unit,
     ) {
         val source = File.createTempFile("recording-export-", ".mp4", app.cacheDir)
@@ -209,6 +226,7 @@ class RecordingExportLifecycleTest {
             if (requested == uri) {
                 entered.countDown()
                 check(release.await(10, TimeUnit.SECONDS)) { "Output-open gate timed out" }
+                if (failAfterOpen) throw IOException("Deliberate output failure")
             }
         }
         try {

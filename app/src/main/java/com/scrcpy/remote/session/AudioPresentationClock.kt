@@ -53,6 +53,7 @@ class AudioPresentationClock(
         if (ptsUs == null) {
             anchor = null
             spans.clear()
+            state = state.copy(clockReady = false, videoDelayMs = 0, videoAheadMs = null)
         } else {
             spans.addLast(Span(firstFrame, count, ptsUs, sampleRate))
             while (spans.size > 512) spans.removeFirst()
@@ -60,13 +61,6 @@ class AudioPresentationClock(
     }
 
     internal fun observe(position: PcmPresentation?, stats: PcmPlaybackStats, nowNanos: Long) = synchronized(lock) {
-        state = state.copy(
-            audioQueuedMs = (stats.queuedFrames.toLong() * 1_000 / rate).toInt(),
-            droppedFrames = stats.droppedFrames,
-            underruns = position?.underruns ?: state.underruns,
-            outputRoute = position?.outputRoute,
-            outputQueuedMs = position?.let { ((lastWritten - it.framePosition).coerceAtLeast(0) * 1_000 / rate).toInt() },
-        )
         anchor = null
         if (audible && position != null && position.timestampAvailable &&
             nowNanos - position.nanoTime in -500_000_000L..500_000_000L && position.framePosition <= lastWritten
@@ -82,7 +76,18 @@ class AudioPresentationClock(
                 anchor = Anchor(pts, nowNanos, nowNanos + remaining)
             }
         }
-        state = state.copy(clockReady = anchor != null)
+        // A static picture may produce no further videoPresentation call after the clock is lost.
+        val ready = anchor != null
+        state = state.copy(
+            audioQueuedMs = (stats.queuedFrames.toLong() * 1_000 / rate).toInt(),
+            droppedFrames = stats.droppedFrames,
+            underruns = position?.underruns ?: state.underruns,
+            outputRoute = position?.outputRoute,
+            outputQueuedMs = position?.let { ((lastWritten - it.framePosition).coerceAtLeast(0) * 1_000 / rate).toInt() },
+            clockReady = ready,
+            videoDelayMs = if (ready) state.videoDelayMs else 0,
+            videoAheadMs = if (ready) state.videoAheadMs else null,
+        )
     }
 
     internal fun videoPresentation(ptsUs: Long, nowNanos: Long): VideoPresentation = synchronized(lock) {
@@ -98,7 +103,8 @@ class AudioPresentationClock(
             state = state.copy(clockReady = false, videoDelayMs = 0, videoAheadMs = null)
             return VideoPresentation.Immediate
         }
-        state = state.copy(videoDelayMs = if (synchronizeVideo) (delayUs.coerceAtLeast(0) / 1_000).toInt() else 0,
+        state = state.copy(clockReady = true,
+            videoDelayMs = if (synchronizeVideo) (delayUs.coerceAtLeast(0) / 1_000).toInt() else 0,
             videoAheadMs = ((ptsUs - currentPts) / 1_000).toInt())
         if (!synchronizeVideo) return VideoPresentation.Immediate
         when {

@@ -1,12 +1,18 @@
 # Changelog
 
-## Unreleased
+## 3.6.3
 
 ### Performance
 - Reuse audio buffers and apply fades only to the samples that need them.
-- Reuse video frame records and collect live statistics in the mirror screen only while connection details are open.
+- Reuse video frame records. Pause live statistics while the mirror is hidden, including the overlay and stats chip.
+- Avoid allocating empty audio chunks and building playback statistics just to read the dropped frame count.
 
 ### Fixed
+- Keep the save prompt available when you disconnect during MP4 finalization, including from the notification. Prevent a new recording from replacing an unsaved one.
+- Preserve an unshared MP4 in the app’s Movies folder if saving fails after the screen closes and storage is available.
+- Request a fresh frame when video stalls at startup and report a timeout if decoding never starts. Count a connection as stable only after the first decoded frame.
+- Flush the old audio output before playing new samples after a route change. Clear stale A/V sync readings when timing is unavailable.
+- Mark copied diagnostic reports as sensitive. Skip them during automatic clipboard sync and recheck the clip if reading it takes time.
 - Keep the first timestamp when audio switches from untimed to timed samples.
 - Expire latency samples correctly when video callbacks arrive out of order.
 - Show the port used for each wireless debugging retry in connection status and copied diagnostics. Put IPv6 addresses in brackets.

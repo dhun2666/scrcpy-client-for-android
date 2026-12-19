@@ -167,13 +167,13 @@ class AudioPlayer(
 
     private fun writePcm(data: ByteArray, length: Int, ptsUs: Long) {
         val output = playback ?: throw IOException("Audio output format has not been received")
-        val previousDropped = output.stats().droppedFrames
+        val previousDropped = output.droppedFrames
         if (!output.offer(data, length, ptsUs) && active.get()) throw IOException("Audio playback stopped accepting PCM")
-        val stats = output.stats()
+        if (output.droppedFrames == previousDropped) return
         val now = System.nanoTime()
-        if (stats.droppedFrames > previousDropped && now - lastDropLogNanos > 1_000_000_000L) {
+        if (now - lastDropLogNanos > 1_000_000_000L) {
             lastDropLogNanos = now
-            Log.i("AudioPlayer", "Audio caught up after backlog: $stats")
+            Log.i("AudioPlayer", "Audio caught up after backlog: ${output.stats()}")
         }
     }
 

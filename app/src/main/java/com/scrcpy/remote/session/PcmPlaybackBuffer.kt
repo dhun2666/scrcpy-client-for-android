@@ -27,10 +27,16 @@ internal class PcmPlaybackBuffer(
     private var discarded = 0L
     private var revision = 0L
     private var readRevision = 0L
-    private var discardRevision = 0L
+    @Volatile var discardRevision = 0L
+        private set
 
     val queuedFrames: Int get() = lock.withLock { size / frameSize }
     val droppedFrames: Long get() = lock.withLock { discarded }
+
+    fun stats(written: Long) = lock.withLock { PcmPlaybackStats(size / frameSize, written, discarded) }
+
+    /** The sink accepted only the prefix of a block when a route reset interrupted it. */
+    fun countUnwritten(frames: Int) = lock.withLock { discarded += frames }
 
     fun offer(source: ByteArray, length: Int, ptsUs: Long? = null): Boolean = lock.withLock {
         require(length in 0..source.size && length % frameSize == 0)
@@ -62,17 +68,22 @@ internal class PcmPlaybackBuffer(
 
     fun poll(destination: ByteArray, timeoutMillis: Long): Int = pollChunk(destination, timeoutMillis).length
 
-    fun pollChunk(destination: ByteArray, timeoutMillis: Long, minimumFrames: Int = 1): PcmChunk = lock.withLock {
+    fun pollChunk(
+        destination: ByteArray,
+        timeoutMillis: Long,
+        minimumFrames: Int = 1,
+        expectedRevision: Long = discardRevision,
+    ): PcmChunk = lock.withLock {
         require(destination.isNotEmpty() && destination.size % frameSize == 0 && timeoutMillis >= 0)
         require(minimumFrames in 1..maximumFrames)
         var remaining = TimeUnit.MILLISECONDS.toNanos(timeoutMillis)
         // A discard (timeline reset or route change) ends a refill wait at once: the player has
         // to apply the reset now, not after waiting to refill audio that has just been dropped.
-        val discards = discardRevision
-        while (size / frameSize < minimumFrames && !closed && remaining > 0 && discardRevision == discards) {
+        while (size / frameSize < minimumFrames && !closed && remaining > 0 && discardRevision == expectedRevision) {
             remaining = available.awaitNanos(remaining)
         }
-        if (closed || size == 0) return PcmChunk(0, null, false)
+        // New PCM can arrive before a woken writer reacquires the lock. Leave it for after the flush.
+        if (closed || size == 0 || discardRevision != expectedRevision) return EMPTY
         val firstPts = timestamps[head / frameSize].takeUnless { it == Long.MIN_VALUE }
         var count = minOf(size, destination.size)
         // Keep both edges of an untimed region. A timed suffix must reach the clock
@@ -112,4 +123,6 @@ internal class PcmPlaybackBuffer(
         size = 0
         available.signalAll()
     }
+
+    private companion object { val EMPTY = PcmChunk(0, null, false) }
 }
