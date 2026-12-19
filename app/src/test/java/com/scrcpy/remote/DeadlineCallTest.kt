@@ -11,7 +11,6 @@ import java.io.IOException
 import java.net.SocketTimeoutException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 
@@ -81,7 +80,7 @@ class DeadlineCallTest {
         val entered = CountDownLatch(1)
         val release = CountDownLatch(1)
         val producer = AtomicReference<Thread>()
-        val producerInterrupted = AtomicBoolean()
+        val producerInterrupted = CountDownLatch(1)
         val callerFailure = AtomicReference<Throwable>()
         val disposed = AtomicReference<Any>()
         val disposalCount = AtomicInteger()
@@ -99,7 +98,7 @@ class DeadlineCallTest {
                             release.await()
                             break
                         } catch (_: InterruptedException) {
-                            producerInterrupted.set(true)
+                            producerInterrupted.countDown()
                         }
                     }
                     late
@@ -116,13 +115,16 @@ class DeadlineCallTest {
             assertFalse("Interrupted caller stayed blocked", caller.isAlive)
             assertTrue(callerFailure.get().toString(), callerFailure.get() is InterruptedException)
 
+            // A successful await can race with interruption if we open the gate first.
+            // Keep the producer blocked until it has observed cancellation.
+            assertTrue("Cancellation never interrupted the producer",
+                producerInterrupted.await(20, TimeUnit.SECONDS))
             release.countDown()
             val worker = checkNotNull(producer.get())
             worker.join(20_000)
             assertFalse("Released producer stayed blocked", worker.isAlive)
             assertSame("Late stream was leaked", late, disposed.get())
             assertEquals(1, disposalCount.get())
-            assertTrue("Cancellation never interrupted the producer", producerInterrupted.get())
         } finally {
             release.countDown()
             caller.interrupt()
