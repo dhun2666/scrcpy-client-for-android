@@ -15,6 +15,7 @@ import android.os.Build
 import android.net.Uri
 import android.os.Bundle
 import android.os.PowerManager
+import android.os.SystemClock
 import android.util.Log
 import android.util.Rational
 import android.view.InputDevice
@@ -132,6 +133,9 @@ class MirrorActivity : ComponentActivity() {
     private var pipCloseArmed = false
     private var pipReturnRequested = false
     private var pipReturnWatchdog: Job? = null
+    private var pipEntryStop: Job? = null
+    private var pipReentry: Job? = null
+    private var pipReentryAfter = 0L
     private var pipDialogOpen = false
     private val hideSessionTools: Boolean get() = pipMode || pipEntryRequested
     private val supportsCameraPip by lazy {
@@ -260,6 +264,23 @@ class MirrorActivity : ComponentActivity() {
             reportPipBlocked(it)
             return false
         }
+        // Fullscreen focus can return before Android finishes unpinning the task. An immediate
+        // reentry can be merged into the previous exit and send the camera to the background.
+        if (pipReentry?.isActive == true) return true
+        val remaining = pipReentryAfter - SystemClock.uptimeMillis()
+        if (remaining > 0) {
+            val owner = viewModel.state.value as? MirrorUiState.Connected ?: return false
+            pipReentry = lifecycleScope.launch {
+                delay(remaining)
+                pipReentry = null
+                val live = viewModel.state.value as? MirrorUiState.Connected
+                if (live?.sessionGeneration == owner.sessionGeneration) {
+                    // Recheck the surface, focus, dialogs and pending work at the actual entry.
+                    requestCameraPictureInPicture(enterMode)
+                }
+            }
+            return true
+        }
         val params = cameraPipParams() ?: return false
         pipEntryRequested = true
         val entered = try {
@@ -357,6 +378,7 @@ class MirrorActivity : ComponentActivity() {
     }
 
     private fun restoreFullscreenTools() {
+        if (pipCloseArmed) pipReentryAfter = SystemClock.uptimeMillis() + PIP_REENTRY_DELAY_MS
         pipReturnWatchdog?.cancel()
         pipReturnWatchdog = null
         pipMode = false
@@ -410,6 +432,7 @@ class MirrorActivity : ComponentActivity() {
      */
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        pipReentry?.cancel()
         if (intent.action == ACTION_RETURN_FROM_PIP) {
             if (pipCloseArmed || isInPictureInPictureMode) watchCameraPipReturn()
             return
@@ -707,6 +730,8 @@ class MirrorActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        pipEntryStop?.cancel()
+        pipEntryStop = null
         viewModel.onVisibilityChanged(true)
     }
 
@@ -718,6 +743,7 @@ class MirrorActivity : ComponentActivity() {
     }
 
     override fun onPause() {
+        pipReentry?.cancel()
         resumed = false
         viewModel.releaseHeldKeys()
         super.onPause()
@@ -733,6 +759,18 @@ class MirrorActivity : ComponentActivity() {
                 // disconnects it if it never becomes visible again, so this cannot strand a
                 // hidden live session or turn a return into native-close cleanup.
                 Log.i(PIP_TAG, "Deferring PiP stop cleanup during fullscreen return")
+                return
+            }
+            if (pipEntryRequested && !isFinishing) {
+                // Android can stop and immediately restart the task while pinning it again.
+                // Only defer during entry. A close after the mode callback still stops at once.
+                pipEntryStop = lifecycleScope.launch {
+                    delay(PIP_ENTRY_STOP_GRACE_MS)
+                    if (pipCloseArmed && !lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) &&
+                        pipReturnWatchdog?.isActive != true) {
+                        finishStoppedCameraPip()
+                    }
+                }
                 return
             }
             // Native PiP close need not finish the Activity. Do not leave its socket/service
@@ -792,6 +830,9 @@ class MirrorActivity : ComponentActivity() {
         private const val PIP_TAG = "CameraPiP"
         private const val ACTION_RETURN_FROM_PIP = "com.scrcpy.remote.RETURN_FROM_CAMERA_PIP"
         private const val PIP_RETURN_TIMEOUT_MS = 5_000L
+        // A task may resume at the start of the exit animation, before the unpin callback.
+        private const val PIP_REENTRY_DELAY_MS = 800L
+        private const val PIP_ENTRY_STOP_GRACE_MS = 1_000L
         private const val STATE_EXIT_AFTER_RECORDING = "mirror.exitAfterRecording"
         private const val STATE_DOCUMENT_PICKER = "mirror.documentPicker"
         private const val STATE_SHARE_CHOOSER = "mirror.shareChooser"

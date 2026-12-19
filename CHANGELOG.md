@@ -10,6 +10,7 @@
 ### Fixed
 - Keep the save prompt available when you disconnect during MP4 finalization, including from the notification. Prevent a new recording from replacing an unsaved one.
 - Preserve an unshared MP4 in the app’s Movies folder if saving fails after the screen closes and storage is available.
+- Keep the camera connected when Android briefly stops the screen during repeated picture-in-picture entry. Release it if the screen stays hidden.
 - Request a fresh frame when video stalls at startup and report a timeout if decoding never starts. Count a connection as stable only after the first decoded frame.
 - Flush the old audio output before playing new samples after a route change. Clear stale A/V sync readings when timing is unavailable.
 - Mark copied diagnostic reports as sensitive. Skip them during automatic clipboard sync and recheck the clip if reading it takes time.
