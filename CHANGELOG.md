@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+### Performance
+- Reuse audio buffers and apply fades only to the samples that need them.
+- Reuse video frame records and collect live statistics in the mirror screen only while connection details are open.
+
+### Fixed
+- Keep the first timestamp when audio switches from untimed to timed samples.
+- Expire latency samples correctly when video callbacks arrive out of order.
+- Show the port used for each wireless debugging retry in connection status and copied diagnostics. Put IPv6 addresses in brackets.
+- Fix a crash when opening or recreating the mirror screen in debug builds.
+
 ## 3.6.2
 
 ### Performance

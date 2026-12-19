@@ -6,6 +6,7 @@ import com.scrcpy.remote.R
 import com.scrcpy.remote.adb.AdbDeviceConnection
 import com.scrcpy.remote.adb.AdbStreamChannel
 import com.scrcpy.remote.adb.AdbSync
+import com.scrcpy.remote.adb.EndpointHost
 import com.scrcpy.remote.adb.SyncChannel
 import com.scrcpy.remote.session.CheckupStage
 import com.scrcpy.remote.session.DeviceAppPages
@@ -626,7 +627,7 @@ class ScrcpySession private constructor(
             var logReader: Thread? = null
             try {
                 startup.checkActive()
-                onStatus(context.getString(R.string.status_connecting, "$host:$port"))
+                onStatus(context.getString(R.string.status_connecting, EndpointHost.label(host, port)))
                 // Said as soon as the device asks, not after a timeout: the user is looking at
                 // this screen, and the prompt is on the other one.
                 adb.setUserAuthorisationListener {

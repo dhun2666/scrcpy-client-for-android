@@ -249,7 +249,7 @@ class InputLockControlsTest {
         }
     }
 
-    private fun showCompact() = compose.onNodeWithContentDescription(text(R.string.control_show)).performClick()
+    private fun showCompact() = compose.onNode(controlHandle(compose.activity, expanded = false)).performClick()
     private fun showTools() {
         showCompact()
         compose.onNodeWithContentDescription(text(R.string.compact_more_controls)).performClick()

@@ -26,7 +26,7 @@ data class SavedDevice(
     /** What the avatar shows in place of the device's initials, or null for the initials. */
     val avatarIcon: DeviceIcon? = null,
 ) {
-    val address: String get() = if (':' in host && !host.startsWith("[")) "[$host]:$port" else "$host:$port"
+    val address: String get() = EndpointHost.label(host, port)
 }
 
 /** A kind of device an avatar can show instead of initials. */

@@ -52,7 +52,7 @@ The stream reader writes audio and video directly into reusable decoder queue bu
 | Per packet on the reader thread | 151 B | 120 B |
 | Per latency snapshot (300 frames) | 19,538 B | 64 B |
 
-These [earlier JDK 17 measurements](https://github.com/dhun2666/scrcpy-client-for-android/pull/2) cover the reader and latency display. To measure the current build, run `./gradlew :app:benchmarkPlayback` with HotSpot JDK 17 and the [Android SDK](#prerequisites). The [benchmark](tools/PlaybackAllocationBenchmark.java) checks packet contents and reports allocations after warmup. Results vary by JVM. Measuring battery use, FPS or end-to-end delay requires a device.
+These [earlier JDK 17 measurements](https://github.com/dhun2666/scrcpy-client-for-android/pull/2) cover the reader and latency display. To measure the current build, run `./gradlew :app:benchmarkPlayback` with HotSpot JDK 17 and the [Android SDK](#prerequisites). The [benchmark](tools/PlaybackAllocationBenchmark.java) checks packet contents, measures allocations per matched video frame and times steady 10 ms stereo audio chunks after warmup. Results vary by JVM. Measuring battery use, FPS or end-to-end delay requires a device.
 
 ## Documentation
 

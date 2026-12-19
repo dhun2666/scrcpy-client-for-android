@@ -23,6 +23,7 @@ import com.scrcpy.remote.data.MirrorSettings
 import com.scrcpy.remote.data.PlaybackSyncMode
 import com.scrcpy.remote.data.sameEndpoint
 import com.scrcpy.remote.adb.ConnectionPortResult
+import com.scrcpy.remote.adb.EndpointHost
 import com.scrcpy.remote.adb.NsdConnectionPortDiscovery
 import com.scrcpy.remote.scrcpy.AppPackage
 import com.scrcpy.remote.scrcpy.AudioCodec
@@ -599,6 +600,8 @@ class MirrorViewModel @JvmOverloads constructor(
     val failureHistory: StateFlow<FailureHistory?> = _failureHistory.asStateFlow()
     private val connectionHistory by lazy { ConnectionHistoryStore.get(getApplication()) }
 
+    // Retain the previous failure only for a retry that may be cancelled on backgrounding.
+    private var lastFailedReport: FailureReport? = null
     private val _failureReport = kotlinx.coroutines.flow.MutableStateFlow<FailureReport?>(null)
 
     /** Diagnosis of the failure on screen (see [ConnectionDiagnoser]); null while there is none. */
@@ -626,6 +629,7 @@ class MirrorViewModel @JvmOverloads constructor(
     private var establishedSession = false
     private var discoveryAllowed = false
     private var retryPort: Int? = null
+    private val ConnectionRequest.attemptPort: Int get() = retryPort ?: port
     private var automaticAttempt = false
     private val connectivity = application.getSystemService(ConnectivityManager::class.java)
     private var monitoringNetwork = false
@@ -720,7 +724,7 @@ class MirrorViewModel @JvmOverloads constructor(
         // A settings problem found below is not a step of any connection, so it has no checkup.
         checkupTracker = null
         val host = connection.host
-        val port = retryPort ?: connection.port
+        val port = connection.attemptPort
         val profile = try { connection.snapshot(enableAudio) }
         catch (e: IllegalArgumentException) { fail(e); return }
         // A codec change since the last attempt invalidates an encoder chosen for the old one,
@@ -740,12 +744,14 @@ class MirrorViewModel @JvmOverloads constructor(
         checkupTracker = tracker
         _checkup.value = tracker.snapshot()
         _failureHistory.value = null
+        _failureReport.value = null
+        if (!automatic) lastFailedReport = null
         desktop?.let {
             desktopResize.start(it.size)
             _desktopResizing.value = true
         }
         val cleanup = cleanupJob
-        _state.value = MirrorUiState.Connecting(getApplication<Application>().getString(R.string.status_connecting, "$host:$port"))
+        _state.value = MirrorUiState.Connecting(getApplication<Application>().getString(R.string.status_connecting, endpointLabel()))
         _diagnostics.value = TouchDiagnostics()
         _videoFrames.value = VideoFrameStats()
         _videoLatency.value = LatencyStats()
@@ -876,6 +882,7 @@ class MirrorViewModel @JvmOverloads constructor(
                     establishedSession = true
                     automaticAttempt = false
                     recoveryFailure = null
+                    lastFailedReport = null
                     // Refill the retry budget only once the session has proven stable, so a
                     // connect-then-instant-drop loop still backs off and ends.
                     stableJob?.cancel()
@@ -1083,7 +1090,10 @@ class MirrorViewModel @JvmOverloads constructor(
             // a failure during the same window has already said something truer, and restoring
             // over it would claim a session that is no longer there.
             stateBeforeRetry?.let {
-                if (_state.value is MirrorUiState.Connecting) _state.value = it
+                if (_state.value is MirrorUiState.Connecting) {
+                    if (it is MirrorUiState.Failed) _failureReport.value = lastFailedReport
+                    _state.value = it
+                }
                 stateBeforeRetry = null
             }
             if (automaticAttempt && session == null) {
@@ -1093,6 +1103,7 @@ class MirrorViewModel @JvmOverloads constructor(
                 checkupTracker = null
             }
             if (recoveryFailure != null && session == null) {
+                _failureReport.value = lastFailedReport
                 _state.value = MirrorUiState.Failed(failureMessage, failureGuided)
                 _checkup.value = failedCheckup
                 _failureHistory.value = failedHistory
@@ -3048,11 +3059,12 @@ class MirrorViewModel @JvmOverloads constructor(
         }
         val application = getApplication<Application>()
         stateBeforeRetry = _state.value
+        _failureReport.value = null
         _state.value = MirrorUiState.Connecting(
-            application.getString(R.string.status_connecting, "${connection.host}:${retryPort ?: connection.port}"))
+            application.getString(R.string.status_connecting, endpointLabel()))
         recoveryJob = viewModelScope.launch {
             val result = NsdConnectionPortDiscovery(application).resolveConnectionPort(
-                connection.host, retryPort ?: connection.port, enabled = true)
+                connection.host, connection.attemptPort, enabled = true)
             if (request !== connection) {
                 stateBeforeRetry = null
                 return@launch
@@ -3087,6 +3099,7 @@ class MirrorViewModel @JvmOverloads constructor(
         _checkup.value = null
         failedHistory = null
         _failureHistory.value = null
+        lastFailedReport = null
         _failureReport.value = null
         deviceClipAtMillis = null
         recordWhenSoundPlays = false
@@ -3135,17 +3148,19 @@ class MirrorViewModel @JvmOverloads constructor(
         val message = describeFailure(error, failedCheckup?.failedStage)
         failureMessage = message
         _checkup.value = failedCheckup
-        _failureReport.value = request?.let {
+        lastFailedReport = request?.let {
+            val port = it.attemptPort
             val diagnosis = ConnectionDiagnoser.diagnose(error, failedCheckup?.failedStage)
             FailureReport(
-                diagnosis, it.host, it.port,
-                DiagnosticReport.build(it.host, it.port, error, diagnosis.category, failedCheckup?.failedStage, serverLog,
+                diagnosis, it.host, port,
+                DiagnosticReport.build(it.host, port, error, diagnosis.category, failedCheckup?.failedStage, serverLog,
                     appVersion = runCatching {
                         getApplication<Application>().packageManager
                             .getPackageInfo(getApplication<Application>().packageName, 0).versionName
                     }.getOrNull()),
             )
         }
+        _failureReport.value = lastFailedReport
         recoveryFailure = error
         _state.value = MirrorUiState.Failed(message, failureGuided)
         // A share that never reached a session must not keep the process held up, and the user
@@ -3204,9 +3219,7 @@ class MirrorViewModel @JvmOverloads constructor(
     /** The endpoint actually being attempted, including a discovered replacement port. */
     internal fun endpointLabel(): String {
         val connection = request ?: return ""
-        val port = retryPort ?: connection.port
-        val host = connection.host
-        return if (':' in host && !host.startsWith("[")) "[$host]:$port" else "$host:$port"
+        return EndpointHost.label(connection.host, connection.attemptPort)
     }
 
     /** Cuts short a scheduled reconnect's wait, keeping its attempt count. */
@@ -3244,6 +3257,7 @@ class MirrorViewModel @JvmOverloads constructor(
         }
         val token = recoveryToken
         val seconds = (decision.delayMillis / 1_000).toInt()
+        _failureReport.value = null
         _state.value = MirrorUiState.Connecting(getApplication<Application>().resources.getQuantityString(
             R.plurals.recovery_waiting, seconds, decision.attempt, ConnectionRecoveryPolicy.MAX_RETRIES, seconds))
         recoveryJob = viewModelScope.launch {
@@ -3254,7 +3268,7 @@ class MirrorViewModel @JvmOverloads constructor(
             if (!visible || request !== connection || !generations.accepts(token)) return@launch
             if (discoveryAllowed && connection.port != 5555) {
                 val result = NsdConnectionPortDiscovery(getApplication()).resolveConnectionPort(
-                    connection.host, retryPort ?: connection.port, enabled = true)
+                    connection.host, connection.attemptPort, enabled = true)
                 if (!visible || request !== connection || !generations.accepts(token)) return@launch
                 when (result) {
                     is ConnectionPortResult.Updated -> {

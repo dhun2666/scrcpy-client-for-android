@@ -270,7 +270,7 @@ class ReleaseUiTest {
         render(width = 320, height = 600, dark = false) {
             FloatingControlsOverlay(actions().copy(onText = { sent += it; true }, screenshotBusy = true), false)
         }
-        compose.onNodeWithContentDescription(text(R.string.control_show)).performClick()
+        compose.onNode(controlHandle(compose.activity, expanded = false)).performClick()
         compose.onNodeWithContentDescription(text(R.string.compact_more_controls)).performClick()
         compose.onNodeWithContentDescription(text(R.string.control_keyboard)).performScrollTo()
             .assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp)

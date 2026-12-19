@@ -103,6 +103,7 @@ import com.scrcpy.remote.data.effectiveSettings
 import com.scrcpy.remote.scrcpy.ControlMessage
 import com.scrcpy.remote.ui.screenshot.ArtefactSharing
 import com.scrcpy.remote.session.ApkInstall
+import com.scrcpy.remote.session.AudioState
 import com.scrcpy.remote.session.DeviceAppPages
 import com.scrcpy.remote.session.MirrorSessionService
 import com.scrcpy.remote.session.MirrorUiState
@@ -873,7 +874,7 @@ private fun MirrorScreen(
     onPickAppToInstall: () -> Unit,
     onSurfaceBound: (SurfaceView, Boolean) -> Unit,
     onLocalTypingChanged: (Boolean) -> Unit,
-    onSyncClipboardOnReturn: () -> Unit = {},
+    onSyncClipboardOnReturn: () -> Unit,
     onDisconnect: () -> Unit,
 ) {
     val state by viewModel.state.collectAsState()
@@ -923,9 +924,6 @@ private fun MirrorScreen(
     val savedDevice = devices.firstOrNull { it.id == savedDeviceId }
     val configured = savedDevice.effectiveSettings(defaults)
     val activeSettings by viewModel.activeSettings.collectAsState()
-    val sessionTiming by viewModel.mediaTiming.collectAsState()
-    val sessionFrames by viewModel.videoFrames.collectAsState()
-    val sessionLatency by viewModel.videoLatency.collectAsState()
     val sessionOverrides by viewModel.sessionOverrides.collectAsState()
     val connected = state as? MirrorUiState.Connected
     val landscape = connected != null && connected.videoWidth > connected.videoHeight
@@ -981,7 +979,7 @@ private fun MirrorScreen(
     var savingDeviceSettings by remember { mutableStateOf(false) }
     var confirmApplySettings by rememberSaveable { mutableStateOf(false) }
     val dialogOpen = showApps || showEncoders || showAudioEncoders || showDisplays ||
-        showCameras || showDetails || confirmLeave || showDeviceSettings ||
+        showCameras || showStreamChoices || showDetails || confirmLeave || showDeviceSettings ||
         savingDeviceSettings || confirmApplySettings || soundChoice != null ||
         appOffer != null || installOutcome != null
     val pipWorkPending = recording || finishedRecording != null || recordingSaveInProgress ||
@@ -1313,34 +1311,14 @@ private fun MirrorScreen(
         )
     }
     if (showDetails) {
-        val qualityHistory by viewModel.qualityHistory.collectAsState()
-        ConnectionDetailsDialog(
-            address = viewModel.endpointLabel(),
+        MirrorConnectionDetails(
+            viewModel = viewModel,
             deviceName = savedDevice?.name,
-            // The live settings, not the profile: a link override or a session-only encoder can
-            // make what is running differ from what is stored, and this exists to say which.
             settings = activeSettings,
-            videoWidth = connected?.videoWidth ?: 0,
-            videoHeight = connected?.videoHeight ?: 0,
-            frames = sessionFrames,
-            latency = sessionLatency,
-            timing = sessionTiming,
+            connected = connected,
             recording = recording,
-            onStatsWatched = viewModel::setStatsWatched,
-            onCopy = { text ->
-                // The local clipboard, not the remote device's: these numbers are being collected
-                // to paste somewhere on this phone, and pushing them to the device being mirrored
-                // would be a surprising place for them to end up.
-                val clipboard = context.getSystemService(android.content.ClipboardManager::class.java)
-                clipboard?.setPrimaryClip(
-                    android.content.ClipData.newPlainText(
-                        resources.getString(R.string.details_title), text))
-                viewModel.showNotice(resources.getString(R.string.details_copied))
-                showDetails = false
-            },
-            onDismiss = { showDetails = false },
-            history = qualityHistory,
             audioState = audio,
+            onDismiss = { showDetails = false },
         )
     }
     finishedRecording?.let { file ->
@@ -1699,6 +1677,48 @@ private fun CameraPipStatus(@StringRes message: Int) {
             textAlign = TextAlign.Center,
         )
     }
+}
+
+/** Subscribe to live samples only while the details dialog is visible. */
+@Composable
+private fun MirrorConnectionDetails(
+    viewModel: MirrorViewModel,
+    deviceName: String?,
+    settings: MirrorSettings?,
+    connected: MirrorUiState.Connected?,
+    recording: Boolean,
+    audioState: AudioState,
+    onDismiss: () -> Unit,
+) {
+    val context = LocalContext.current
+    val resources = LocalResources.current
+    val frames by viewModel.videoFrames.collectAsState()
+    val latency by viewModel.videoLatency.collectAsState()
+    val timing by viewModel.mediaTiming.collectAsState()
+    val history by viewModel.qualityHistory.collectAsState()
+    ConnectionDetailsDialog(
+        address = viewModel.endpointLabel(),
+        deviceName = deviceName,
+        settings = settings,
+        videoWidth = connected?.videoWidth ?: 0,
+        videoHeight = connected?.videoHeight ?: 0,
+        frames = frames,
+        latency = latency,
+        timing = timing,
+        recording = recording,
+        onStatsWatched = viewModel::setStatsWatched,
+        onCopy = { text ->
+            // Copy diagnostics only to the controller's clipboard.
+            val clipboard = context.getSystemService(android.content.ClipboardManager::class.java)
+            clipboard?.setPrimaryClip(
+                android.content.ClipData.newPlainText(resources.getString(R.string.details_title), text))
+            viewModel.showNotice(resources.getString(R.string.details_copied))
+            onDismiss()
+        },
+        onDismiss = onDismiss,
+        history = history,
+        audioState = audioState,
+    )
 }
 
 /**

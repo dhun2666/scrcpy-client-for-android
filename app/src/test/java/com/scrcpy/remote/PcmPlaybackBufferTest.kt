@@ -9,6 +9,21 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
 class PcmPlaybackBufferTest {
+    @Test fun untimedAudioCannotSwallowTheFirstTimedFrame() {
+        val buffer = PcmPlaybackBuffer(2, 8, 16, 48_000)
+        buffer.offer(byteArrayOf(1, 2, 3, 4), 4)
+        buffer.offer(byteArrayOf(5, 6, 7, 8), 4, 5_000)
+        val out = ByteArray(8)
+        val untimed = buffer.pollChunk(out, 0)
+        assertNull(untimed.ptsUs)
+        assertEquals(4, untimed.length)
+        val timed = buffer.pollChunk(out, 0)
+        assertEquals(5_000L, timed.ptsUs)
+        assertEquals(4, timed.length)
+        assertArrayEquals(byteArrayOf(5, 6, 7, 8), out.copyOf(4))
+        assertEquals(0L, buffer.droppedFrames)
+    }
+
     @Test fun normalPacketsAreCopiedAndWrappedWithoutChangingSampleOrder() {
         val buffer = PcmPlaybackBuffer(2, 4, 8)
         val source = byteArrayOf(1, 2, 3, 4, 5, 6)

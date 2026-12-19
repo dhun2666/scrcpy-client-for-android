@@ -10,8 +10,12 @@ import java.net.IDN
 import java.util.Locale
 import java.util.concurrent.CancellationException
 
-/** An identity key, not a replacement dial address. No DNS or reverse-DNS lookup is performed. */
 object EndpointHost {
+    /** Display only. Keep the supplied host unchanged for discovery and dialing. */
+    fun label(host: String, port: Int): String =
+        if (':' in host && !host.startsWith("[")) "[$host]:$port" else "$host:$port"
+
+    /** A comparison key only. No DNS or reverse-DNS lookup is performed. */
     fun normalize(host: String): String? {
         var value = host.trim()
         if (value.isEmpty() || value.length > 253) return null

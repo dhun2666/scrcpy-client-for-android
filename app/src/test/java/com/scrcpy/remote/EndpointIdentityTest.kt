@@ -1,5 +1,7 @@
 package com.scrcpy.remote
 
+import com.scrcpy.remote.adb.EndpointHost
+import com.scrcpy.remote.data.SavedDevice
 import com.scrcpy.remote.data.canonicalHost
 import com.scrcpy.remote.data.sameEndpoint
 import org.junit.Assert.assertEquals
@@ -14,6 +16,21 @@ import org.junit.Test
  * saved device silently connects without its profile, calibration or port discovery.
  */
 class EndpointIdentityTest {
+    @Test fun displayedConnectionPortsAreUnambiguousForIpv6AndUnchangedForOtherHosts() {
+        for ((host, expected) in listOf(
+            "192.0.2.1" to "192.0.2.1:40123",
+            "phone.local" to "phone.local:40123",
+            "2001:db8::1" to "[2001:db8::1]:40123",
+            "[2001:db8::1]" to "[2001:db8::1]:40123",
+            "fe80::1234%wlan0" to "[fe80::1234%wlan0]:40123",
+        )) {
+            val saved = SavedDevice(name = "Phone", host = host, port = 40123)
+            assertEquals(expected, EndpointHost.label(host, 40123))
+            assertEquals(expected, saved.address)
+            assertEquals(host, saved.host)
+        }
+    }
+
     @Test fun equivalentIpv6SpellingsNameOneDevice() {
         assertTrue(sameEndpoint("2001:db8::1", 5555, "2001:0db8:0:0:0:0:0:1", 5555))
         assertTrue(sameEndpoint("[2001:db8::1]", 5555, "2001:DB8::1", 5555))

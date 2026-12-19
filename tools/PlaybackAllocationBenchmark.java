@@ -3,6 +3,7 @@ import com.scrcpy.remote.scrcpy.ScrcpyStreamReader;
 import com.scrcpy.remote.scrcpy.StreamPacket;
 import com.scrcpy.remote.session.FrameLatencyMeter;
 import com.scrcpy.remote.session.MediaPacketPump;
+import com.scrcpy.remote.session.PcmTransition;
 import com.scrcpy.remote.session.VideoFrameMeter;
 import com.sun.management.ThreadMXBean;
 import java.io.ByteArrayInputStream;
@@ -42,6 +43,14 @@ class PlaybackAllocationBenchmark {
         System.out.printf("Median bytes per packet on the reader thread = %.2f%n", runs[2]);
         System.out.printf("Bytes per 300-frame latency snapshot = %.2f%n", snapshotBytes());
         System.out.printf("Bytes per frame for receive, decode and render counters = %.2f%n", frameBytes());
+        System.out.printf("Bytes per matched frame for latency tracking = %.2f%n", matchedFrameBytes());
+        for (boolean floating : new boolean[]{false, true}) {
+            long[] times = new long[5];
+            for (int i = 0; i < times.length; i++) times[i] = transitionTime(floating);
+            Arrays.sort(times);
+            System.out.printf("Median ns per steady 10 ms stereo %s chunk = %d%n",
+                    floating ? "float" : "16-bit", times[2]);
+        }
     }
 
     private static int size(int i) { return i == 0 ? 115_000 : 15_000; }
@@ -81,6 +90,42 @@ class PlaybackAllocationBenchmark {
             throw new IllegalStateException("Incomplete stream or outstanding buffers", error.get());
         }
         return (double) allocated / MEASURED;
+    }
+
+    private static double matchedFrameBytes() {
+        var meter = new FrameLatencyMeter();
+        long before = 0;
+        long at = 0;
+        for (int i = 0; i < WARMUP + MEASURED; i++) {
+            if (i == WARMUP) before = COUNTERS.getCurrentThreadAllocatedBytes();
+            at = i * 16_666_667L;
+            meter.arrived(i, at + 2_000_000, at, 1);
+            meter.rendered(i, at + 8_000_000, 1);
+        }
+        long bytes = COUNTERS.getCurrentThreadAllocatedBytes() - before;
+        var stats = meter.snapshot(at + 8_000_000);
+        if (stats.getSamples() != 300 || stats.getP95Millis() != 8 || stats.getIntakeP95Millis() != 2) {
+            throw new IllegalStateException("Frame latency mismatch");
+        }
+        return (double) bytes / MEASURED;
+    }
+
+    private static long transitionTime(boolean floating) {
+        var transition = new PcmTransition(48_000, 2, floating);
+        byte[] pcm = new byte[480 * 2 * (floating ? 4 : 2)];
+        Arrays.fill(pcm, (byte) 0x3c);
+        byte[] original = pcm.clone();
+        long before = 0;
+        for (int i = 0; i < WARMUP + MEASURED; i++) {
+            if (i == WARMUP) before = System.nanoTime();
+            // Change the final frame, which supplies the starting point for the next fade.
+            pcm[pcm.length - 4] = (byte) (i & 63);
+            transition.apply(pcm, pcm.length, false);
+        }
+        long duration = System.nanoTime() - before;
+        original[pcm.length - 4] = (byte) ((WARMUP + MEASURED - 1) & 63);
+        if (!Arrays.equals(original, pcm)) throw new IllegalStateException("Steady audio was modified");
+        return duration / MEASURED;
     }
 
     private static double snapshotBytes() {

@@ -42,6 +42,45 @@ class ConnectionFailureStateTest {
         assertFailedAt(observed, port, CheckupStage.REACH, R.string.checkup_action_reach_refused)
     }
 
+    @Test fun retryReportsThePortActuallyAttemptedAndClearsOldDiagnostics() {
+        val store = ViewModelStore()
+        // Reserve two distinct loopback ports, then close them so both attempts fail locally.
+        val ports = ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use { first ->
+            ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use { second ->
+                first.localPort to second.localPort
+            }
+        }
+        lateinit var model: MirrorViewModel
+        try {
+            instrumentation.runOnMainSync {
+                model = MirrorViewModel(app)
+                store.put("port-retry-test", model)
+                model.connect("127.0.0.1", ports.first, MirrorSettings(autoReconnect = false, audioEnabled = false))
+            }
+            awaitFailure(model)
+            assertEquals(ports.first, model.failureReport.value?.port)
+            instrumentation.runOnMainSync {
+                // Supply the result of port discovery without requiring multicast on the emulator.
+                MirrorViewModel::class.java.getDeclaredField("retryPort").apply { isAccessible = true }
+                    .set(model, ports.second)
+                model.reconnect()
+                assertNull(model.failureReport.value)
+            }
+            val failed = awaitFailure(model)
+            val report = requireNotNull(model.failureReport.value)
+            val endpoint = "127.0.0.1:${ports.second}"
+            assertEquals(endpoint, model.checkup.value?.endpoint)
+            assertTrue(failed.message, failed.message.contains(endpoint))
+            assertEquals(ports.second, report.port)
+            assertTrue(report.details.lines().contains("Port: ${ports.second}"))
+            assertFalse(report.details.lines().contains("Port: ${ports.first}"))
+            instrumentation.runOnMainSync { model.disconnect() }
+            assertNull(model.failureReport.value)
+        } finally {
+            instrumentation.runOnMainSync { store.clear() }
+        }
+    }
+
     @Test fun aPeerThatClosesDuringTheAdbHandshakeIsReportedAsALostConnection() {
         val listener = ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))
         val failure = AtomicReference<Throwable>()
@@ -197,6 +236,15 @@ class ConnectionFailureStateTest {
         assertEquals(app.getString(action), app.getString(requireNotNull(checkup.nextAction)))
     }
 
+    private fun awaitFailure(model: MirrorViewModel): MirrorUiState.Failed {
+        val until = SystemClock.elapsedRealtime() + 20_000
+        while (SystemClock.elapsedRealtime() < until) {
+            (model.state.value as? MirrorUiState.Failed)?.let { return it }
+            SystemClock.sleep(20)
+        }
+        error("Connection did not produce a bounded failure: ${model.state.value}")
+    }
+
     private fun checkFailure(port: Int, expectedMessage: Int): Observed {
         val store = ViewModelStore()
         lateinit var model: MirrorViewModel
@@ -206,14 +254,7 @@ class ConnectionFailureStateTest {
             model.connect("127.0.0.1", port, MirrorSettings(autoReconnect = false, audioEnabled = false))
         }
         try {
-            val until = SystemClock.elapsedRealtime() + 20_000
-            var observed: MirrorUiState.Failed? = null
-            while (SystemClock.elapsedRealtime() < until) {
-                observed = model.state.value as? MirrorUiState.Failed
-                if (observed != null) break
-                SystemClock.sleep(20)
-            }
-            val failed = requireNotNull(observed) { "Connection did not produce a bounded failure: ${model.state.value}" }
+            val failed = awaitFailure(model)
             assertTrue(failed.message, failed.message.startsWith(app.getString(expectedMessage, "127.0.0.1:$port")))
             assertTrue(failed.guided)
             // Published in the same main-thread step as the failure, before it, so this is the

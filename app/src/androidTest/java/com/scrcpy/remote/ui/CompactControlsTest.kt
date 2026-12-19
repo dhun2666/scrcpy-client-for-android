@@ -168,7 +168,7 @@ class CompactControlsTest {
             val videoRight = videoLeft + layout.contentWidth
             assertTrue("Navigation should use a side margin rather than cover video",
                 strip.right <= videoLeft || strip.left >= videoRight)
-            compose.onNodeWithContentDescription(text(R.string.control_hide)).assertIsDisplayed()
+            compose.onNode(controlHandle(compose.activity, expanded = true)).assertIsDisplayed()
             for (label in listOf(R.string.control_back, R.string.control_home, R.string.control_recents,
                 R.string.control_exit, R.string.compact_more_controls)) {
                 compose.onNodeWithContentDescription(text(label)).assertIsDisplayed()
@@ -212,7 +212,7 @@ class CompactControlsTest {
         compose.onNodeWithTag("expanded-controls").assertDoesNotExist()
         compose.onNodeWithTag("compact-navigation").assertIsDisplayed()
         compose.runOnIdle { assertEquals(0, disconnected) }
-        compose.onNodeWithContentDescription(text(R.string.control_hide)).performClick()
+        compose.onNode(controlHandle(compose.activity, expanded = true)).performClick()
         compose.onNodeWithTag("compact-navigation").assertDoesNotExist()
         openCompact()
         compose.onNodeWithTag("expanded-controls").assertDoesNotExist()
@@ -227,7 +227,7 @@ class CompactControlsTest {
         openCompact()
         compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
         compose.onNodeWithTag("compact-navigation").assertDoesNotExist()
-        compose.onNodeWithContentDescription(text(R.string.control_show)).assertIsDisplayed()
+        compose.onNode(controlHandle(compose.activity, expanded = false)).assertIsDisplayed()
         compose.runOnIdle { assertEquals(0, remoteBack) }
     }
 
@@ -404,7 +404,7 @@ class CompactControlsTest {
         }
     }
 
-    private fun openCompact() = compose.onNodeWithContentDescription(text(R.string.control_show)).performClick()
+    private fun openCompact() = compose.onNode(controlHandle(compose.activity, expanded = false)).performClick()
     private fun text(id: Int) = compose.activity.getString(id)
     private fun actions() = MirrorActions({}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, { true }, onBackspace = {}, onEnter = {}, onDisconnect = {})
 

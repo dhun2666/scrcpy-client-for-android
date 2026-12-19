@@ -4,7 +4,7 @@ import java.io.IOException
 
 /** Retains an unwritten suffix. Zero/error returns must not masquerade as successful playback. */
 object PcmWriter {
-    fun writeFully(
+    inline fun writeFully(
         data: ByteArray,
         length: Int,
         active: () -> Boolean,

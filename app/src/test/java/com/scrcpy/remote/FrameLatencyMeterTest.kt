@@ -10,6 +10,60 @@ class FrameLatencyMeterTest {
 
     private val ms = 1_000_000L
 
+    @Test fun delayedCallbackExpiresEvenBehindANewerRender() {
+        val meter = FrameLatencyMeter(windowNanos = 100 * ms)
+        meter.arrived(1, 0)
+        meter.arrived(2, 95 * ms)
+        meter.rendered(2, 100 * ms)
+        meter.rendered(1, 40 * ms)
+        assertEquals(2, meter.snapshot(139 * ms).samples)
+        val recent = meter.snapshot(140 * ms)
+        assertEquals(1, recent.samples)
+        assertEquals(5, recent.worstMillis)
+        assertFalse(meter.snapshot(200 * ms).hasSamples)
+    }
+
+    @Test fun aRenderAfterTheSnapshotClockReadingIsCountedOnTheNextRead() {
+        val meter = FrameLatencyMeter()
+        meter.arrived(1, 1 * ms)
+        meter.rendered(1, 5 * ms)
+        meter.arrived(2, 2 * ms)
+        meter.rendered(2, 12 * ms)
+        val first = meter.snapshot(10 * ms)
+        assertEquals(1, first.samples)
+        assertEquals(4, first.p95Millis)
+        assertEquals(2, meter.snapshot(12 * ms).samples)
+        assertEquals(10, meter.snapshot(13 * ms).p95Millis)
+    }
+
+    @Test fun replacingADuplicateTimestampMovesItToTheBackOfThePendingQueue() {
+        val meter = FrameLatencyMeter()
+        repeat(64) { meter.arrived(it.toLong(), 0) }
+        meter.arrived(0, 9 * ms)
+        meter.arrived(64, 11 * ms)
+        meter.rendered(1, 13 * ms) // Evicted instead of the refreshed PTS 0.
+        meter.rendered(0, 14 * ms)
+        meter.rendered(0, 16 * ms) // Already consumed.
+        meter.rendered(64, 17 * ms)
+        val stats = meter.snapshot(18 * ms)
+        assertEquals(2, stats.samples)
+        assertEquals(6, stats.worstMillis)
+    }
+
+    @Test fun fullHistoryOverwritesTheOldestSampleAndRetainsTheIntakePercentile() {
+        val meter = FrameLatencyMeter()
+        repeat(1_024) { index ->
+            val received = index * ms
+            val intake = if (index < 512) 100 * ms else 3 * ms
+            meter.arrived(index.toLong(), received + intake, received)
+            meter.rendered(index.toLong(), received + intake + 2 * ms)
+        }
+        val stats = meter.snapshot(1_100 * ms)
+        assertEquals(512, stats.samples)
+        assertEquals(5, stats.worstMillis)
+        assertEquals(3, stats.intakeP95Millis)
+    }
+
     @Test fun aQuietStreamDropsExpiredSamplesEvenWithoutAnotherRender() {
         val meter = FrameLatencyMeter(windowNanos = 100 * ms)
         meter.arrived(1, 30 * ms, receivedNanos = 0)

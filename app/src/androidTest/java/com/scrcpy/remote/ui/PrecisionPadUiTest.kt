@@ -191,7 +191,7 @@ class PrecisionPadUiTest {
     }
 
     private fun openMoreControls() {
-        compose.onNodeWithContentDescription(text(R.string.control_show)).performClick()
+        compose.onNode(controlHandle(compose.activity, expanded = false)).performClick()
         compose.onNodeWithContentDescription(text(R.string.compact_more_controls)).performClick()
     }
 

@@ -197,7 +197,7 @@ class CameraPipActivityTest {
                     }
                 }
                 assertArrayEquals(byteArrayOf(1, 3, 5, 7), original.readBytes())
-                compose.onNodeWithContentDescription(text(R.string.control_show)).assertIsDisplayed()
+                compose.onNode(controlHandle(context, expanded = false)).assertIsDisplayed()
             } finally {
                 original.delete()
             }
@@ -229,7 +229,7 @@ class CameraPipActivityTest {
                         true
                     }
                 }
-                compose.onNodeWithContentDescription(text(R.string.control_show)).assertIsDisplayed()
+                compose.onNode(controlHandle(context, expanded = false)).assertIsDisplayed()
                 compose.onNodeWithTag("mirror-surface").assertIsDisplayed()
             }
         }
@@ -326,7 +326,7 @@ class CameraPipActivityTest {
             assertLocalPipVideoUi(fixture, cameraLabel)
             paintAndCheck(fixture.view, Color.MAGENTA)
             returnToCamera(fixture)
-            compose.onNodeWithContentDescription(text(R.string.control_show)).assertIsDisplayed()
+            compose.onNode(controlHandle(context, expanded = false)).assertIsDisplayed()
             main {
                 assertSame(fixture.view, findMirror(fixture.activity.window.decorView))
                 assertEquals(camera, fixture.model.activeSettings.value?.camera)
@@ -375,8 +375,8 @@ class CameraPipActivityTest {
                 assertNativePipContent(
                     fixture,
                     expected = listOf(text(R.string.camera_pip_failed), text(R.string.camera_pip_return)),
-                    absent = listOf("Fixture stream stopped", text(R.string.control_show),
-                        text(R.string.control_hide), text(R.string.capture_share_screenshot)),
+                    absent = listOf("Fixture stream stopped", text(R.string.handle_description),
+                        text(R.string.capture_share_screenshot)),
                 )
             }
             // A native expand does not restart a failed target; unlike a new connection intent,
@@ -1045,7 +1045,7 @@ class CameraPipActivityTest {
             assertFalse(nodes.any {
                 it.config.getOrNull(SemanticsProperties.TestTag) in setOf("expanded-controls", "compact-navigation")
             })
-            val controlLabels = setOf(text(R.string.control_show), text(R.string.control_hide),
+            val controlLabels = setOf(text(R.string.handle_description),
                 text(R.string.capture_share_screenshot), text(R.string.recording_action_start))
             assertFalse("Fullscreen controls must be removed from the real paused composition", nodes.any {
                 it.config.getOrNull(SemanticsProperties.ContentDescription)?.any(controlLabels::contains) == true
@@ -1207,7 +1207,7 @@ class CameraPipActivityTest {
             .bufferedReader().use { it.readText() }
 
     private fun openTools() {
-        compose.onNodeWithContentDescription(text(R.string.control_show)).performClick()
+        compose.onNode(controlHandle(context, expanded = false)).performClick()
         compose.onNodeWithContentDescription(text(R.string.compact_more_controls)).performClick()
     }
 
