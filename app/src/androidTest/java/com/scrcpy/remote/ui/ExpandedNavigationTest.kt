@@ -51,7 +51,7 @@ class ExpandedNavigationTest {
                 }
             }
         }
-        compose.onNodeWithContentDescription(text(R.string.control_show)).performClick()
+        compose.onNode(controlHandle(compose.activity, expanded = false)).performClick()
         compose.onNodeWithContentDescription(text(R.string.compact_more_controls)).performClick()
         for (size in listOf(240 to 360, 320 to 240)) {
             compose.runOnIdle { dimensions.value = size }

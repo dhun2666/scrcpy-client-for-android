@@ -1,7 +1,5 @@
 package com.scrcpy.remote.session
 
-import java.util.ArrayDeque
-
 /**
  * How long frames are taking to get from the network to the screen.
  *
@@ -40,71 +38,101 @@ data class LatencyStats(
  */
 internal class FrameLatencyMeter(private val windowNanos: Long = DEFAULT_WINDOW_NANOS) {
 
-    private data class Key(val codecEpoch: Long, val ptsUs: Long)
-    private data class Pending(val receivedNanos: Long, val queuedNanos: Long)
+    // Keep the active prefix in submission order. Recycle its slots on render or eviction.
+    // Search backwards because most callbacks correspond to one of the newest submissions.
+    private class Pending {
+        var epoch = 0L
+        var ptsUs = 0L
+        var received = 0L
+        var queued = 0L
+    }
 
-    private val pending = LinkedHashMap<Key, Pending>()
-    private val samples = ArrayDeque<Sample>()
-    // The snapshot lock protects both scratch arrays. Keep nanoseconds until after ranking.
+    private val pending = Array(MAX_PENDING) { Pending() }
+    private var pendingCount = 0
+    private val renderedAt = LongArray(MAX_SAMPLES)
+    private val elapsed = LongArray(MAX_SAMPLES)
+    private val intake = LongArray(MAX_SAMPLES)
+    private var next = 0
+    private var sampleCount = 0
+
+    // Sort copies so a percentile calculation never breaks the timestamp pairing.
     private val elapsedTimes = LongArray(MAX_SAMPLES)
     private val intakeTimes = LongArray(MAX_SAMPLES)
     private var cachedStats: LatencyStats? = null
+    private var cachedAt = 0L
+    private var validFor = 0L
 
-    /**
-     * Records that the decoder accepted the frame carrying [ptsUs] at [nanoTime].
-     *
-     * [receivedNanos] comes from that packet's ownership envelope, so a codec reset or a full
-     * input queue cannot erase it. Callers without a receipt stamp retain decode-only timing.
-     */
+    private fun findPending(epoch: Long, ptsUs: Long): Int {
+        for (i in pendingCount - 1 downTo 0) {
+            if (pending[i].epoch == epoch && pending[i].ptsUs == ptsUs) return i
+        }
+        return -1
+    }
+
+    private fun removePending(index: Int): Pending {
+        val frame = pending[index]
+        if (index < pendingCount - 1) pending.copyInto(pending, index, index + 1, pendingCount)
+        pending[--pendingCount] = frame
+        return frame
+    }
+
+    /** The packet's original receipt stamp survives retries before the decoder accepts it. */
     @Synchronized
     fun arrived(ptsUs: Long, nanoTime: Long, receivedNanos: Long = nanoTime, codecEpoch: Long = 0) {
-        val key = Key(codecEpoch, ptsUs)
-        pending.remove(key)
-        pending[key] = Pending(receivedNanos, nanoTime)
-        evictOldest()
+        val duplicate = findPending(codecEpoch, ptsUs)
+        if (duplicate >= 0) removePending(duplicate)
+        else if (pendingCount == MAX_PENDING) removePending(0)
+        val frame = pending[pendingCount++]
+        frame.epoch = codecEpoch
+        frame.ptsUs = ptsUs
+        frame.received = receivedNanos
+        frame.queued = nanoTime
     }
 
-    private fun evictOldest() {
-        while (pending.size > MAX_PENDING) {
-            val oldest = pending.keys.firstOrNull() ?: break
-            pending.remove(oldest)
-        }
-    }
-
-    /** Records that the frame carrying [ptsUs] reached the surface at [nanoTime]. */
     @Synchronized
     fun rendered(ptsUs: Long, nanoTime: Long, codecEpoch: Long = 0) {
-        val frame = pending.remove(Key(codecEpoch, ptsUs)) ?: return
-        val elapsed = nanoTime - frame.receivedNanos
-        // A negative or absurd interval means the two clocks were not comparable for this frame —
-        // a codec restart, a reused timestamp — and a wrong number is worse than no number.
-        if (elapsed < 0 || elapsed > MAX_PLAUSIBLE_NANOS) return
-        val intake = (frame.queuedNanos - frame.receivedNanos).coerceIn(0, elapsed)
-        samples.addLast(Sample(nanoTime, elapsed, intake))
+        val index = findPending(codecEpoch, ptsUs)
+        if (index < 0) return
+        val frame = removePending(index)
+        val duration = nanoTime - frame.received
+        if (duration !in 0L..MAX_PLAUSIBLE_NANOS) return
+        renderedAt[next] = nanoTime
+        elapsed[next] = duration
+        intake[next] = (frame.queued - frame.received).coerceIn(0, duration)
+        next = (next + 1) % MAX_SAMPLES
+        if (sampleCount < MAX_SAMPLES) sampleCount++
         cachedStats = null
-        prune(nanoTime)
     }
 
-    /** Forgets submitted frames, without affecting receipts owned by packets still awaiting input. */
     @Synchronized
     fun reset() {
-        pending.clear()
-        samples.clear()
+        pendingCount = 0
+        sampleCount = 0
+        next = 0
         cachedStats = null
     }
 
     @Synchronized
     fun snapshot(nanoTime: Long): LatencyStats {
-        prune(nanoTime)
-        cachedStats?.let { return it }
-        val count = samples.size
-        if (count == 0) return EMPTY
-        var index = 0
-        for (sample in samples) {
-            elapsedTimes[index] = sample.elapsedNanos
-            intakeTimes[index] = sample.intakeNanos
-            index++
+        cachedStats?.let { if (nanoTime - cachedAt in 0L until validFor) return it }
+        // Callbacks can be delayed or reordered. Check each render time independently.
+        // A newer frame may have arrived after the caller read the clock.
+        var count = 0
+        var lifetime = Long.MAX_VALUE
+        for (i in 0 until sampleCount) {
+            val age = nanoTime - renderedAt[i]
+            if (age < 0) {
+                lifetime = minOf(lifetime, -age)
+            } else if (age < windowNanos) {
+                lifetime = minOf(lifetime, windowNanos - age)
+                elapsedTimes[count] = elapsed[i]
+                intakeTimes[count] = intake[i]
+                count++
+            }
         }
+        cachedAt = nanoTime
+        validFor = lifetime
+        if (count == 0) return EMPTY.also { cachedStats = it }
         elapsedTimes.sort(0, count)
         intakeTimes.sort(0, count)
         val p95 = percentileIndex(count, 95)
@@ -116,16 +144,6 @@ internal class FrameLatencyMeter(private val windowNanos: Long = DEFAULT_WINDOW_
             intakeP95Millis = millis(intakeTimes[p95]),
         ).also { cachedStats = it }
     }
-
-    private fun prune(nanoTime: Long) {
-        while (samples.isNotEmpty() && nanoTime - samples.first.atNanos >= windowNanos) {
-            samples.removeFirst()
-            cachedStats = null
-        }
-        while (samples.size > MAX_SAMPLES) samples.removeFirst()
-    }
-
-    private data class Sample(val atNanos: Long, val elapsedNanos: Long, val intakeNanos: Long)
 
     companion object {
         private val EMPTY = LatencyStats()

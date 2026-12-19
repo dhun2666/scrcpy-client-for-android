@@ -40,7 +40,7 @@ class FloatingControlsSmokeTest {
                 }
             }
         }
-        compose.onNodeWithContentDescription(text(R.string.control_show)).assertHasClickAction().performClick()
+        compose.onNode(controlHandle(compose.activity, expanded = false)).assertHasClickAction().performClick()
         compose.onNodeWithContentDescription(text(R.string.compact_more_controls)).performClick()
         compose.onNodeWithText(text(R.string.exit)).assertIsDisplayed()
         compose.onNodeWithContentDescription(text(R.string.calibrate)).performScrollTo().performClick()
@@ -61,7 +61,7 @@ class FloatingControlsSmokeTest {
                 }
             }
         }
-        compose.onNodeWithContentDescription(text(R.string.control_show)).performClick()
+        compose.onNode(controlHandle(compose.activity, expanded = false)).performClick()
         compose.onNodeWithContentDescription(text(R.string.compact_more_controls)).performClick()
         compose.onNodeWithText(text(R.string.exit)).assertIsDisplayed()
         compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
@@ -82,7 +82,7 @@ class FloatingControlsSmokeTest {
                 }
             }
         }
-        compose.onNodeWithContentDescription(text(R.string.control_show)).performClick()
+        compose.onNode(controlHandle(compose.activity, expanded = false)).performClick()
         compose.onNodeWithContentDescription(text(R.string.compact_more_controls)).performClick()
         compose.onNodeWithContentDescription(text(R.string.calibrate)).performScrollTo().performClick()
         compose.onNodeWithText("Test tablet / remote portrait").performScrollTo().assertIsDisplayed()

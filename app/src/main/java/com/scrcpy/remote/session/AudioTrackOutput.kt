@@ -8,11 +8,11 @@ import android.media.AudioTrack
 import android.media.AudioTimestamp
 import android.util.Log
 import java.io.IOException
-import java.nio.ByteBuffer
 
 internal class AudioTrackOutput(sampleRate: Int, channels: Int, encoding: Int) : PcmOutput {
     private val track: AudioTrack
     private val timestamp = AudioTimestamp()
+    private val writeView = PcmBufferView()
     private val headCounter = FramePositionCounter()
     private val timestampCounter = FramePositionCounter()
     private var resetNanos = System.nanoTime()
@@ -67,7 +67,7 @@ internal class AudioTrackOutput(sampleRate: Int, channels: Int, encoding: Int) :
     }
 
     override fun write(data: ByteArray, offset: Int, length: Int): Int =
-        track.write(ByteBuffer.wrap(data, offset, length), length, AudioTrack.WRITE_BLOCKING)
+        track.write(writeView.range(data, offset, length), length, AudioTrack.WRITE_BLOCKING)
 
     override fun presentation(): PcmPresentation {
         val now = System.nanoTime()

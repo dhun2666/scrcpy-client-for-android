@@ -113,7 +113,7 @@ class CameraPipControlsTest {
                 }
             }
         }
-        compose.onNodeWithContentDescription(text(R.string.control_show)).performClick()
+        compose.onNode(controlHandle(compose.activity, expanded = false)).performClick()
         for (isRecording in listOf(false, true)) {
             compose.runOnIdle { recording.value = isRecording }
             for (label in listOf(R.string.control_back, R.string.control_home, R.string.control_recents)) {
@@ -173,7 +173,7 @@ class CameraPipControlsTest {
     }
 
     private fun openTools() {
-        compose.onNodeWithContentDescription(text(R.string.control_show)).performClick()
+        compose.onNode(controlHandle(compose.activity, expanded = false)).performClick()
         compose.onNodeWithContentDescription(text(R.string.compact_more_controls)).performClick()
     }
 

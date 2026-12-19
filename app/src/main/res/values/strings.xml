@@ -251,8 +251,6 @@
     <string name="control_cut">Cut from device</string>
     <string name="control_paste">Paste to device</string>
     <string name="control_toggle_audio">Toggle audio</string>
-    <string name="control_show">Show controls</string>
-    <string name="control_hide">Hide controls</string>
     <string name="control_minus_one">%1$s minus one</string>
     <string name="control_plus_one">%1$s plus one</string>
     <string name="control_minus_ten">%1$s minus ten</string>

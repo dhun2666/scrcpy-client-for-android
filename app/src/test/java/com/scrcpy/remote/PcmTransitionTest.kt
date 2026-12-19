@@ -1,6 +1,7 @@
 package com.scrcpy.remote
 
 import com.scrcpy.remote.session.PcmPlaybackBuffer
+import com.scrcpy.remote.session.PcmBufferView
 import com.scrcpy.remote.session.PcmTransition
 import org.junit.Assert.*
 import org.junit.Test
@@ -8,6 +9,53 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
 class PcmTransitionTest {
+    @Test fun audioWriteViewResetsPositionsAndLimitsAfterShortWritesAndArrayChanges() {
+        val view = PcmBufferView()
+        val data = ByteArray(12) { it.toByte() }
+        val buffer = view.range(data, 0, 8)
+        buffer.position(4)
+        val tail = view.range(data, 4, 4)
+        assertSame(buffer, tail)
+        assertEquals(4, tail.remaining())
+        assertEquals(4, tail.get().toInt())
+        assertEquals(12, view.range(data, 0, 12).remaining())
+        val replacement = byteArrayOf(42)
+        assertSame(replacement, view.range(replacement, 0, 1).array())
+        assertThrows(IllegalArgumentException::class.java) { view.range(data, 11, 2) }
+    }
+
+    @Test fun steadyFloatPlaybackPreservesTheExactSampleBitsAndReadsOnlyTheValidPrefix() {
+        val transition = PcmTransition(1_000, 2, true)
+        val chunk = floats(-0.0f, 0.0f, 0.25f, -0.5f, 0.95f, -0.9f)
+        val original = chunk.clone()
+        transition.apply(chunk, 16, false)
+        assertArrayEquals(original, chunk)
+        val ramp = floats(0f, 0f)
+        transition.apply(ramp, ramp.size, true)
+        assertArrayEquals(floats(0.2f, -0.4f), ramp)
+    }
+
+    @Test fun aCompletedRampUsesTheLastSteadyFrameAsTheNextOrigin() {
+        val transition = PcmTransition(1_000, 1, false)
+        val chunk = shorts(500, 500, 500, 500, 500, 700, 900, 999)
+        transition.apply(chunk, chunk.size - 2, true)
+        assertArrayEquals(shorts(100, 200, 300, 400, 500, 700, 900, 999), chunk)
+        val next = shorts(0)
+        transition.apply(next, 0, true)
+        transition.apply(next, next.size, false)
+        assertArrayEquals(shorts(720), next)
+    }
+
+    @Test fun reusingTheSameArrayNeverReadsAnOldTailOrKeepsAnOldLimit() {
+        val transition = PcmTransition(1_000, 1, false)
+        val chunk = shorts(100, 200, 300, 400, 500, 600)
+        transition.apply(chunk, 2, false)
+        transition.apply(chunk, chunk.size, false)
+        val next = shorts(0)
+        transition.apply(next, 2, true)
+        assertArrayEquals(shorts(480), next)
+    }
+
     @Test fun skippedStereoIntegerSamplesRampWithoutSwappingChannels() {
         val transition = PcmTransition(1_000, 2, false)
         val before = shorts(10_000, -10_000)

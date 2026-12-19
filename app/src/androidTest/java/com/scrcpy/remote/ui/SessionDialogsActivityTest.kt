@@ -76,7 +76,7 @@ class SessionDialogsActivityTest {
     @Test fun theApplySettingsQuestionGoesOnceNothingIsWaitingToApply() {
         session { _, model ->
             forceConnected(model, pending = true)
-            compose.onNodeWithContentDescription(text(R.string.control_show)).performClick()
+            compose.onNode(controlHandle(context, expanded = false)).performClick()
             compose.onNodeWithContentDescription(text(R.string.compact_more_controls)).performClick()
             compose.onNodeWithText(text(R.string.session_apply_settings)).performScrollTo().performClick()
             compose.onNodeWithText(text(R.string.session_apply_settings_title)).assertIsDisplayed()
@@ -156,7 +156,7 @@ class SessionDialogsActivityTest {
     }
 
     private fun openMore() {
-        compose.onNodeWithContentDescription(text(R.string.control_show)).performClick()
+        compose.onNode(controlHandle(context, expanded = false)).performClick()
         compose.onNodeWithContentDescription(text(R.string.compact_more_controls)).performClick()
     }
 

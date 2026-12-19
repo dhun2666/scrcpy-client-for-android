@@ -75,13 +75,18 @@ internal class PcmPlaybackBuffer(
         if (closed || size == 0) return PcmChunk(0, null, false)
         val firstPts = timestamps[head / frameSize].takeUnless { it == Long.MIN_VALUE }
         var count = minOf(size, destination.size)
-        if (firstPts != null) {
-            for (frame in 1 until count / frameSize) {
-                val pts = timestamps[(head / frameSize + frame) % maximumFrames]
-                if (pts == Long.MIN_VALUE || kotlin.math.abs(pts - firstPts - frame * 1_000_000L / sampleRate) > 2) {
-                    count = frame * frameSize
-                    break
-                }
+        // Keep both edges of an untimed region. A timed suffix must reach the clock
+        // with its own timestamp even when the preceding audio had none.
+        for (frame in 1 until count / frameSize) {
+            val pts = timestamps[(head / frameSize + frame) % maximumFrames]
+            val gap = when {
+                firstPts == null -> pts != Long.MIN_VALUE
+                pts == Long.MIN_VALUE -> true
+                else -> kotlin.math.abs(pts - firstPts - frame * 1_000_000L / sampleRate) > 2
+            }
+            if (gap) {
+                count = frame * frameSize
+                break
             }
         }
         val first = minOf(count, data.size - head)

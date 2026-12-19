@@ -138,11 +138,11 @@ class AdvancedPanelTest {
     @Test fun aVisibleHandleStillHidesEverything() {
         overMirror()
         // Dragged to the top, where the panel opening at the bottom cannot cover it.
-        compose.onNodeWithContentDescription(text(R.string.control_show)).performTouchInput {
+        compose.onNode(controlHandle(compose.activity, expanded = false)).performTouchInput {
             swipe(center, Offset(center.x, center.y - 1_500f), durationMillis = 300)
         }
         openPanel()
-        compose.onNodeWithContentDescription(text(R.string.control_hide)).performClick()
+        compose.onNode(controlHandle(compose.activity, expanded = true)).performClick()
         compose.onNodeWithTag("expanded-controls").assertDoesNotExist()
         compose.onNodeWithTag("compact-navigation").assertDoesNotExist()
         compose.onNodeWithTag("panel-scrim").assertDoesNotExist()
@@ -326,7 +326,7 @@ class AdvancedPanelTest {
     }
 
     private fun openPanel() {
-        compose.onNodeWithContentDescription(text(R.string.control_show)).performClick()
+        compose.onNode(controlHandle(compose.activity, expanded = false)).performClick()
         compose.onNodeWithContentDescription(text(R.string.compact_more_controls)).performClick()
         compose.onNodeWithTag("expanded-controls").assertIsDisplayed()
     }
