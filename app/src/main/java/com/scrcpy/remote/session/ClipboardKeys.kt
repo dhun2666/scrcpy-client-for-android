@@ -1,5 +1,8 @@
 package com.scrcpy.remote.session
 
+import android.content.ClipData
+import android.content.ClipDescription
+import android.os.PersistableBundle
 import android.view.KeyEvent
 import androidx.annotation.StringRes
 import com.scrcpy.remote.R
@@ -40,6 +43,15 @@ object ClipboardKeys {
 
     /** Android's ClipDescription.EXTRA_IS_SENSITIVE key, usable across all supported API levels. */
     const val EXTRA_IS_SENSITIVE = "android.content.extra.IS_SENSITIVE"
+
+    /** Reports can contain device names and addresses. Only an explicit paste should send one. */
+    internal fun diagnosticClip(label: String, report: String): ClipData =
+        ClipData.newPlainText(label, report).apply {
+            description.extras = PersistableBundle().apply { putBoolean(EXTRA_IS_SENSITIVE, true) }
+        }
+
+    internal fun isSensitive(description: ClipDescription): Boolean =
+        description.extras?.getBoolean(EXTRA_IS_SENSITIVE, false) == true
 
     /**
      * Whether returning to the mirror should read and send this phone's clipboard to the device.

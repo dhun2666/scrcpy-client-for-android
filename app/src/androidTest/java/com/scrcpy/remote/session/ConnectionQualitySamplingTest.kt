@@ -56,10 +56,20 @@ class ConnectionQualitySamplingTest {
         onMain {
             assertEquals("The overlay refreshes live stats, not the panel history", closed,
                 fixture.model.qualityHistory.value)
+            fixture.model.setStatsChip(true)
+            fixture.model.onVisibilityChanged(false)
+            fixture.meter.rendered(System.nanoTime())
         }
+        SystemClock.sleep(750)
+        onMain {
+            assertEquals("A hidden mirror must suspend both live watchers", 1L,
+                fixture.model.videoFrames.value.surfaceFrames)
+            fixture.model.onVisibilityChanged(true)
+        }
+        waitUntil { fixture.model.videoFrames.value.surfaceFrames == 2L }
     }
 
-    @Test fun hiddenPanelsPauseAndRebaseWhileOverlayOnlySamplingKeepsItsExistingBehavior() =
+    @Test fun hidingTheMirrorPausesEveryWatcherAndRebasesHistoryOnReturn() =
         withFixture { fixture ->
             lateinit var hidden: ConnectionQualitySnapshot
             onMain {
@@ -75,14 +85,16 @@ class ConnectionQualitySamplingTest {
                 assertEquals(hidden, fixture.model.qualityHistory.value)
                 assertEquals(0L, fixture.model.videoFrames.value.skippedFrames)
                 fixture.model.diagnosticsEnabled = true
+                fixture.model.setStatsChip(true)
                 invokeSampler("sampleDiagnostics", fixture)
-                assertEquals(20L, fixture.model.videoFrames.value.skippedFrames)
+                assertEquals(0L, fixture.model.videoFrames.value.skippedFrames)
                 assertEquals(hidden, fixture.model.qualityHistory.value)
                 fixture.model.onVisibilityChanged(true)
             }
             nextSample(fixture)
             onMain {
                 val resumed = fixture.model.qualityHistory.value
+                assertEquals(20L, fixture.model.videoFrames.value.skippedFrames)
                 assertTrue(resumed.collecting)
                 assertEquals(2, resumed.samples.size)
                 assertNull(resumed.samples.last().skippedDelta)

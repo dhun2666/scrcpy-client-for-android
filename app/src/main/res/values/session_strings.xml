@@ -2,6 +2,7 @@
 <resources>
     <string name="session_starting">Starting&#8230;</string>
     <string name="session_timeout">Connection timed out. Check the target address, debugging authorization and network.</string>
+    <string name="video_start_timeout">No video arrived after requesting a fresh frame. Unlock the device and reconnect. If this continues, try H.264 or a smaller resolution.</string>
     <string name="audio_disabled_target">The target could not enable audio.</string>
     <string name="audio_needs_unlocked_device">No sound: on Android 11 the other device must be unlocked when the session starts. Unlock it, then tap Retry audio.</string>
     <string name="audio_dup_refused">Android 13 will not send sound here while it also keeps playing on the device.</string>

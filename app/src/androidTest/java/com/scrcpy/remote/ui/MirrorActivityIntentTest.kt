@@ -5,6 +5,7 @@ import android.app.Activity
 import android.app.Application
 import android.content.Context
 import android.content.Intent
+import android.media.MediaFormat
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -16,9 +17,11 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.scrcpy.remote.session.ConnectionRecoveryPolicy
+import com.scrcpy.remote.session.EncodedMedia
 import com.scrcpy.remote.session.MirrorUiState
 import com.scrcpy.remote.session.MirrorViewModel
 import com.scrcpy.remote.session.SessionGeneration
+import com.scrcpy.remote.session.SessionRecorder
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -299,6 +302,67 @@ class MirrorActivityIntentTest {
         lateinit var model: MirrorViewModel
         scenario.onActivity { model = ViewModelProvider(it)[MirrorViewModel::class.java] }
         return model
+    }
+
+    @Test fun disconnectWaitsForTheMp4IndexAndOffersTheRecordingAfterRecreation() {
+        val stream = EncodedMedia.h264()
+        withFinalizingRecording(stream) { scenario, model, file ->
+            awaitCondition("The completed MP4 must be offered") { model.finishedRecording.value == file }
+            assertTrue(file.length() > 0)
+            scenario.onActivity { activity ->
+                assertFalse(activity.isFinishing)
+                model.consumeFinishedRecording(keep = false)
+            }
+            awaitCondition("Discard completes the pending exit") { scenario.state == Lifecycle.State.DESTROYED }
+            assertFalse(file.exists())
+        }
+    }
+
+    @Test fun disconnectWithNoRecordedFramesClosesOnceFinishingCompletes() {
+        withFinalizingRecording(null) { scenario, model, file ->
+            awaitCondition("An empty recording must not strand the screen") {
+                scenario.state == Lifecycle.State.DESTROYED
+            }
+            assertNull(model.finishedRecording.value)
+            assertFalse(file.exists())
+        }
+    }
+
+    private fun withFinalizingRecording(
+        stream: EncodedMedia.Stream?,
+        assertions: (ActivityScenario<MirrorActivity>, MirrorViewModel, File) -> Unit,
+    ) {
+        withFailedSession { scenario, model, _ ->
+            val directory = File(context.cacheDir, MirrorViewModel.RECORDING_DIRECTORY).apply { mkdirs() }
+            val file = File(directory, "session-${System.currentTimeMillis()}.mp4")
+            val recorder = SessionRecorder(file)
+            try {
+                if (stream != null) {
+                    recorder.onFormat(MediaFormat.MIMETYPE_VIDEO_AVC, EncodedMedia.WIDTH, EncodedMedia.HEIGHT, stream.config)
+                    for (frame in stream.frames) recorder.onSample(frame.data, frame.data.size, frame.ptsUs, frame.keyFrame)
+                }
+                // Hold the same monitor as finish() so the slow-disk window is deterministic.
+                synchronized(recorder) {
+                    scenario.onActivity { activity ->
+                        setField(model, "recorder", recorder)
+                        MirrorActivity::class.java.getDeclaredMethod("leaveSession").run {
+                            isAccessible = true
+                            invoke(activity)
+                        }
+                        assertFalse("Exit must wait for the recording", activity.isFinishing)
+                    }
+                    scenario.recreate()
+                    scenario.onActivity {
+                        assertFalse(it.isFinishing)
+                        assertSame(model, ViewModelProvider(it)[MirrorViewModel::class.java])
+                        assertEquals(MirrorUiState.Disconnected, model.state.value)
+                    }
+                }
+                assertions(scenario, model, file)
+            } finally {
+                file.delete()
+            }
+        }
     }
 
     private fun withEndedRecording(

@@ -15,6 +15,7 @@ import android.os.Build
 import android.net.Uri
 import android.os.Bundle
 import android.os.PowerManager
+import android.os.SystemClock
 import android.util.Log
 import android.util.Rational
 import android.view.InputDevice
@@ -104,6 +105,7 @@ import com.scrcpy.remote.scrcpy.ControlMessage
 import com.scrcpy.remote.ui.screenshot.ArtefactSharing
 import com.scrcpy.remote.session.ApkInstall
 import com.scrcpy.remote.session.AudioState
+import com.scrcpy.remote.session.ClipboardKeys
 import com.scrcpy.remote.session.DeviceAppPages
 import com.scrcpy.remote.session.MirrorSessionService
 import com.scrcpy.remote.session.MirrorUiState
@@ -131,6 +133,9 @@ class MirrorActivity : ComponentActivity() {
     private var pipCloseArmed = false
     private var pipReturnRequested = false
     private var pipReturnWatchdog: Job? = null
+    private var pipEntryStop: Job? = null
+    private var pipReentry: Job? = null
+    private var pipReentryAfter = 0L
     private var pipDialogOpen = false
     private val hideSessionTools: Boolean get() = pipMode || pipEntryRequested
     private val supportsCameraPip by lazy {
@@ -160,10 +165,11 @@ class MirrorActivity : ComponentActivity() {
         if (artefactWorkPending()) exitAfterRecording = true else finish()
     }
 
-    /** A recording offer or its save, or a screenshot being captured, chosen for, saved or shared. */
+    /** Keep the owner through MP4 finalization, the save offer and any copy or screenshot. */
     private fun artefactWorkPending(): Boolean {
         val capture = screenshots.state.value
-        return viewModel.finishedRecording.value != null || viewModel.recordingSaveInProgress.value ||
+        return viewModel.recordingFinishing.value || viewModel.finishedRecording.value != null ||
+            viewModel.recordingSaveInProgress.value ||
             capture.busy || capture.pendingToken != null || capture.shareFile != null
     }
 
@@ -204,11 +210,8 @@ class MirrorActivity : ComponentActivity() {
         resumed && !hideSessionTools && !isInPictureInPictureMode && !isFinishing
 
     private fun pipWorkPending(): Boolean {
-        val capture = screenshots.state.value
-        return viewModel.recording.value || viewModel.finishedRecording.value != null ||
-            viewModel.recordingSaveInProgress.value || viewModel.fileTransfer.value.running ||
-            viewModel.transferHoldsProcess.value || capture.busy || capture.pendingToken != null ||
-            capture.shareFile != null || documentPickerOpen || shareChooserOpen
+        return viewModel.recording.value || artefactWorkPending() || viewModel.fileTransfer.value.running ||
+            viewModel.transferHoldsProcess.value || documentPickerOpen || shareChooserOpen
     }
 
     private fun pipBlocked(): CameraPipPolicy.Blocked? {
@@ -260,6 +263,23 @@ class MirrorActivity : ComponentActivity() {
         pipBlocked()?.let {
             reportPipBlocked(it)
             return false
+        }
+        // Fullscreen focus can return before Android finishes unpinning the task. An immediate
+        // reentry can be merged into the previous exit and send the camera to the background.
+        if (pipReentry?.isActive == true) return true
+        val remaining = pipReentryAfter - SystemClock.uptimeMillis()
+        if (remaining > 0) {
+            val owner = viewModel.state.value as? MirrorUiState.Connected ?: return false
+            pipReentry = lifecycleScope.launch {
+                delay(remaining)
+                pipReentry = null
+                val live = viewModel.state.value as? MirrorUiState.Connected
+                if (live?.sessionGeneration == owner.sessionGeneration) {
+                    // Recheck the surface, focus, dialogs and pending work at the actual entry.
+                    requestCameraPictureInPicture(enterMode)
+                }
+            }
+            return true
         }
         val params = cameraPipParams() ?: return false
         pipEntryRequested = true
@@ -358,6 +378,7 @@ class MirrorActivity : ComponentActivity() {
     }
 
     private fun restoreFullscreenTools() {
+        if (pipCloseArmed) pipReentryAfter = SystemClock.uptimeMillis() + PIP_REENTRY_DELAY_MS
         pipReturnWatchdog?.cancel()
         pipReturnWatchdog = null
         pipMode = false
@@ -411,6 +432,7 @@ class MirrorActivity : ComponentActivity() {
      */
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        pipReentry?.cancel()
         if (intent.action == ACTION_RETURN_FROM_PIP) {
             if (pipCloseArmed || isInPictureInPictureMode) watchCameraPipReturn()
             return
@@ -563,10 +585,11 @@ class MirrorActivity : ComponentActivity() {
         lifecycleScope.launch {
             // Finishing was deferred because a recording or screenshot was still being kept; once
             // nothing the user asked to keep is in flight there is nothing left to stay for.
-            combine(viewModel.finishedRecording, viewModel.recordingSaveInProgress, screenshots.state) { _, _, _ ->
+            combine(viewModel.recordingFinishing, viewModel.finishedRecording,
+                viewModel.recordingSaveInProgress, screenshots.state) { _, _, _, _ ->
                 artefactWorkPending()
             }.collect { pending ->
-                if (!pending && exitAfterRecording) {
+                if (exitAfterRecording && !pending) {
                     exitAfterRecording = false
                     finish()
                 }
@@ -707,6 +730,8 @@ class MirrorActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        pipEntryStop?.cancel()
+        pipEntryStop = null
         viewModel.onVisibilityChanged(true)
     }
 
@@ -718,6 +743,7 @@ class MirrorActivity : ComponentActivity() {
     }
 
     override fun onPause() {
+        pipReentry?.cancel()
         resumed = false
         viewModel.releaseHeldKeys()
         super.onPause()
@@ -733,6 +759,18 @@ class MirrorActivity : ComponentActivity() {
                 // disconnects it if it never becomes visible again, so this cannot strand a
                 // hidden live session or turn a return into native-close cleanup.
                 Log.i(PIP_TAG, "Deferring PiP stop cleanup during fullscreen return")
+                return
+            }
+            if (pipEntryRequested && !isFinishing) {
+                // Android can stop and immediately restart the task while pinning it again.
+                // Only defer during entry. A close after the mode callback still stops at once.
+                pipEntryStop = lifecycleScope.launch {
+                    delay(PIP_ENTRY_STOP_GRACE_MS)
+                    if (pipCloseArmed && !lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) &&
+                        pipReturnWatchdog?.isActive != true) {
+                        finishStoppedCameraPip()
+                    }
+                }
                 return
             }
             // Native PiP close need not finish the Activity. Do not leave its socket/service
@@ -753,7 +791,7 @@ class MirrorActivity : ComponentActivity() {
         pipCloseArmed = false
         pipEntryRequested = false
         viewModel.disconnect()
-        if (viewModel.finishedRecording.value != null) {
+        if (viewModel.recordingFinishing.value || viewModel.finishedRecording.value != null) {
             exitAfterRecording = true
         } else if (pendingMirrorIntent == null &&
             !screenshots.state.value.busy && screenshots.state.value.pendingToken == null &&
@@ -792,6 +830,9 @@ class MirrorActivity : ComponentActivity() {
         private const val PIP_TAG = "CameraPiP"
         private const val ACTION_RETURN_FROM_PIP = "com.scrcpy.remote.RETURN_FROM_CAMERA_PIP"
         private const val PIP_RETURN_TIMEOUT_MS = 5_000L
+        // A task may resume at the start of the exit animation, before the unpin callback.
+        private const val PIP_REENTRY_DELAY_MS = 800L
+        private const val PIP_ENTRY_STOP_GRACE_MS = 1_000L
         private const val STATE_EXIT_AFTER_RECORDING = "mirror.exitAfterRecording"
         private const val STATE_DOCUMENT_PICKER = "mirror.documentPicker"
         private const val STATE_SHARE_CHOOSER = "mirror.shareChooser"
@@ -907,6 +948,7 @@ private fun MirrorScreen(
     val failureReport by viewModel.failureReport.collectAsState()
     var showDiagnosis by rememberSaveable { mutableStateOf(false) }
     val recording by viewModel.recording.collectAsState()
+    val recordingFinishing by viewModel.recordingFinishing.collectAsState()
     val recordingStatus by viewModel.recordingStatus.collectAsState()
     val recordingSaveInProgress by viewModel.recordingSaveInProgress.collectAsState()
     val desktopResizing by viewModel.desktopResizing.collectAsState()
@@ -982,7 +1024,7 @@ private fun MirrorScreen(
         showCameras || showStreamChoices || showDetails || confirmLeave || showDeviceSettings ||
         savingDeviceSettings || confirmApplySettings || soundChoice != null ||
         appOffer != null || installOutcome != null
-    val pipWorkPending = recording || finishedRecording != null || recordingSaveInProgress ||
+    val pipWorkPending = recording || recordingFinishing || finishedRecording != null || recordingSaveInProgress ||
         transfer.running || transferHold || capture.busy || capture.pendingToken != null ||
         capture.shareFile != null || externalActivityOpen
     SideEffect { onPipDialogChanged(dialogOpen) }
@@ -1127,7 +1169,8 @@ private fun MirrorScreen(
 
             MirrorUiState.Disconnected -> if (hideSessionTools) {
                 CameraPipStatus(R.string.camera_pip_disconnected)
-            } else Text(stringResource(R.string.disconnected), color = Color.White)
+            } else Text(stringResource(if (recordingFinishing) R.string.recording_finishing else R.string.disconnected),
+                color = Color.White)
 
             is MirrorUiState.Connected -> if (hideSessionTools && activeSettings?.camera == null) {
                 CameraPipStatus(R.string.camera_pip_failed)
@@ -1711,7 +1754,7 @@ private fun MirrorConnectionDetails(
             // Copy diagnostics only to the controller's clipboard.
             val clipboard = context.getSystemService(android.content.ClipboardManager::class.java)
             clipboard?.setPrimaryClip(
-                android.content.ClipData.newPlainText(resources.getString(R.string.details_title), text))
+                ClipboardKeys.diagnosticClip(resources.getString(R.string.details_title), text))
             viewModel.showNotice(resources.getString(R.string.details_copied))
             onDismiss()
         },

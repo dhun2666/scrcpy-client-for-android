@@ -429,6 +429,10 @@ class MirrorViewModel @JvmOverloads constructor(
      */
     val finishedRecording = _finishedRecording.asStateFlow()
 
+    /** Covers the gap between detaching a recorder and publishing its finished MP4 on Main. */
+    private val _recordingFinishing = kotlinx.coroutines.flow.MutableStateFlow(false)
+    val recordingFinishing = _recordingFinishing.asStateFlow()
+
     private var recorder: SessionRecorder? = null
 
     /** Guards against a duplicate document result starting a second copy of the same recording. */
@@ -532,6 +536,7 @@ class MirrorViewModel @JvmOverloads constructor(
     private var deviceMessages: Thread? = null
     private var surface: Surface? = null
     private var visible = false
+    private val samplingVisible = kotlinx.coroutines.flow.MutableStateFlow(false)
     private var userMuted = false
     private var focusGranted = false
     private var timingJob: Job? = null
@@ -559,6 +564,7 @@ class MirrorViewModel @JvmOverloads constructor(
     private var recovery = ConnectionRecoveryPolicy.State()
     private var recoveryJob: Job? = null
     private var stableJob: Job? = null
+    private var videoStartup: VideoStartupWatchdog? = null
     /** A recording that finished while a save was copying the current one; applied afterwards. */
     private var pendingFinishedRecording: java.io.File? = null
 
@@ -865,6 +871,18 @@ class MirrorViewModel @JvmOverloads constructor(
         _videoFrames.value = VideoFrameStats()
         _videoLatency.value = LatencyStats()
         startDiagnosticSampling(clock, token)
+        videoStartup = VideoStartupWatchdog(
+            scope = viewModelScope,
+            requestFrame = {
+                if (generations.accepts(token)) send(ControlMessage.resetVideo())
+            },
+            timedOut = {
+                if (generations.accepts(token)) {
+                    fail(SocketTimeoutException(getApplication<Application>().getString(R.string.video_start_timeout)))
+                }
+            },
+        )
+        updateVideoStartup()
         video = VideoDecoder(
             reader,
             onVideoSizeChanged = { width, height, capture ->
@@ -879,20 +897,12 @@ class MirrorViewModel @JvmOverloads constructor(
                     pendingSamples.clear()
                     _diagnostics.value = TouchDiagnostics(captureGeneration = capture)
                     _state.value = MirrorUiState.Connected(active.deviceName, width, height, capture, token)
-                    establishedSession = true
+                    // The header creates the view that owns the decoder surface. It does not
+                    // prove that the device has sent a usable picture.
+                    updateVideoStartup()
                     automaticAttempt = false
                     recoveryFailure = null
                     lastFailedReport = null
-                    // Refill the retry budget only once the session has proven stable, so a
-                    // connect-then-instant-drop loop still backs off and ends.
-                    stableJob?.cancel()
-                    stableJob = viewModelScope.launch {
-                        delay(ConnectionRecoveryPolicy.STABLE_CONNECTION_MILLIS)
-                        if (generations.accepts(token)) {
-                            recovery = ConnectionRecoveryPolicy.afterConnectedFor(
-                                recovery, ConnectionRecoveryPolicy.STABLE_CONNECTION_MILLIS)
-                        }
-                    }
                 }
             },
             onError = { post(token) { fail(it) } },
@@ -922,6 +932,17 @@ class MirrorViewModel @JvmOverloads constructor(
             clock = clock,
             onFirstFrame = {
                 post(token) {
+                    videoStartup?.stop()
+                    videoStartup = null
+                    establishedSession = true
+                    // Start the stability interval once per connection, never on every rotation.
+                    stableJob = viewModelScope.launch {
+                        delay(ConnectionRecoveryPolicy.STABLE_CONNECTION_MILLIS)
+                        if (generations.accepts(token)) {
+                            recovery = ConnectionRecoveryPolicy.afterConnectedFor(
+                                recovery, ConnectionRecoveryPolicy.STABLE_CONNECTION_MILLIS)
+                        }
+                    }
                     // The first decoded frame is what "video started" means; until then a
                     // failure belongs to starting the media, not to a running session.
                     // Recorded before the checkup says video started, so anyone who sees that also
@@ -1031,8 +1052,8 @@ class MirrorViewModel @JvmOverloads constructor(
     private fun startDiagnosticSampling(clock: AudioPresentationClock, token: Long) {
         timingJob?.cancel()
         timingJob = viewModelScope.launch {
-            kotlinx.coroutines.flow.combine(_diagnosticsEnabled, _statsWatched, _statsChip) { overlay, panel, chip ->
-                overlay || panel || chip
+            combine(_diagnosticsEnabled, _statsWatched, _statsChip, samplingVisible) { overlay, panel, chip, shown ->
+                shown && (overlay || panel || chip)
             }.collectLatest { enabled ->
                 if (!enabled) return@collectLatest
                 while (isActive && generations.accepts(token) && mediaClock === clock) {
@@ -1044,7 +1065,7 @@ class MirrorViewModel @JvmOverloads constructor(
     }
 
     private fun sampleDiagnostics(clock: AudioPresentationClock, token: Long) {
-        if (!generations.accepts(token) || mediaClock !== clock ||
+        if (!visible || !generations.accepts(token) || mediaClock !== clock ||
             (!_diagnosticsEnabled.value && !_statsWatched.value && !_statsChip.value)) return
         val timing = clock.diagnostics()
         val frames = video?.frameStats()
@@ -1062,18 +1083,29 @@ class MirrorViewModel @JvmOverloads constructor(
         }
     }
 
+    private fun updateVideoStartup() {
+        videoStartup?.update(visible, _state.value is MirrorUiState.Connected, surface?.isValid == true)
+    }
+
     fun setSurface(value: Surface) {
         surface = value
+        updateVideoStartup()
         if (visible) {
             video?.setSurface(value)
             send(ControlMessage.resetVideo())
         }
     }
 
-    fun releaseSurface() { surface = null; video?.setSurface(null) }
+    fun releaseSurface() {
+        surface = null
+        video?.setSurface(null)
+        updateVideoStartup()
+    }
 
     fun onVisibilityChanged(value: Boolean) {
         visible = value
+        samplingVisible.value = value
+        updateVideoStartup()
         updateStatsWatched()
         val keepAudio = backgroundSessionEnabled
         if (!visible) {
@@ -1448,21 +1480,24 @@ class MirrorViewModel @JvmOverloads constructor(
         }
         val description = readDescription() ?: return false
         val clipAt = description.timestamp
-        val sensitive = description.extras?.getBoolean(ClipboardKeys.EXTRA_IS_SENSITIVE, false) == true
         val sync = ClipboardKeys.shouldSyncOnReturn(
             autosync = settings.clipboardAutosync,
             syncOnReturn = settings.clipboardOnReturn,
             locked = input.state.locked,
             cameraSession = cameraSession,
             hasClip = description.mimeTypeCount > 0,
-            isSensitive = sensitive,
+            isSensitive = ClipboardKeys.isSensitive(description),
             phoneClipAtMillis = clipAt,
             lastObservedPhoneClipAtMillis = lastObservedPhoneClipAtMillis,
             deviceClipAtMillis = deviceClipAtMillis,
         )
-        if (clipAt > 0L) lastObservedPhoneClipAtMillis = clipAt
         if (!sync) return false
-        pushClipboard(paste = false, readClip)
+        // The system can replace or clear the clip between the two binder reads.
+        val clip = readClip() ?: return false
+        if (clip.itemCount == 0 || clip.description.timestamp != clipAt ||
+            ClipboardKeys.isSensitive(clip.description)) return false
+        lastObservedPhoneClipAtMillis = clipAt
+        pushClipboard(paste = false, syncTimestamp = clipAt) { clip }
         return true
     }
 
@@ -2323,7 +2358,7 @@ class MirrorViewModel @JvmOverloads constructor(
      * mirrors its clipboard to the host and writes the host's text back within milliseconds.
      */
     @androidx.annotation.VisibleForTesting
-    internal fun pushClipboard(paste: Boolean, readClip: () -> ClipData?) {
+    internal fun pushClipboard(paste: Boolean, syncTimestamp: Long? = null, readClip: () -> ClipData?) {
         if (paste && input.state.locked) { reportInputLocked(); return }
         val context = getApplication<Application>()
         val item = readClip()?.takeIf { it.itemCount > 0 }?.getItemAt(0)
@@ -2348,6 +2383,13 @@ class MirrorViewModel @JvmOverloads constructor(
             // The read can outlast the session it was meant for, or a lock engaged meanwhile.
             if (!generations.accepts(token)) return@launch
             if (paste && input.state.locked) { reportInputLocked(); return@launch }
+            if (syncTimestamp != null) {
+                if (!visible || input.state.locked || _activeSettings.value?.clipboardOnReturn != true ||
+                    _activeSettings.value?.clipboardAutosync != true || cameraSession) return@launch
+                val latest = context.getSystemService(ClipboardManager::class.java).primaryClipDescription ?: return@launch
+                if (latest.timestamp != syncTimestamp || ClipboardKeys.isSensitive(latest) ||
+                    !ClipboardKeys.phoneClipIsNewer(syncTimestamp, deviceClipAtMillis)) return@launch
+            }
             sendClipboard(text, paste)
         }
     }
@@ -2525,6 +2567,11 @@ class MirrorViewModel @JvmOverloads constructor(
             _notice.value = getApplication<Application>().getString(R.string.recording_export_in_progress)
             return false
         }
+        if (_recordingFinishing.value || _finishedRecording.value != null) {
+            _notice.value = getApplication<Application>().getString(
+                if (_recordingFinishing.value) R.string.recording_finishing else R.string.recording_pending)
+            return false
+        }
         if (!desktopResize.canRecord) {
             _notice.value = getApplication<Application>().getString(R.string.desktop_recording_wait)
             return false
@@ -2653,6 +2700,7 @@ class MirrorViewModel @JvmOverloads constructor(
      */
     fun stopRecording() {
         val current = recorder ?: return
+        _recordingFinishing.value = true
         recorder = null
         video?.setRecorder(null)
         audio?.setRecorder(null)
@@ -2665,9 +2713,23 @@ class MirrorViewModel @JvmOverloads constructor(
         // is held up by the recorder's lock: so it happens off the main thread, after the
         // recorder was detached above, and the result is published back on Main.
         val finishing = cleanupScope.launch {
-            val file = current.finish()
+            val result = try {
+                Result.success(current.finish())
+            } catch (e: Exception) {
+                Log.w(TAG, "Could not finalize the recording", e)
+                Result.failure(e)
+            }
+            val file = result.getOrNull()
             val offered = withContext(NonCancellable + Dispatchers.Main.immediate) {
-                publishFinishedRecording(current, file)
+                try {
+                    if (result.isFailure) {
+                        if (!cleared) _notice.value = getApplication<Application>().getString(R.string.recording_lost)
+                        true
+                    } else publishFinishedRecording(current, file)
+                } finally {
+                    // Publish the offer first so a deferred exit never sees an idle gap.
+                    _recordingFinishing.value = false
+                }
             }
             if (!offered && file != null) preserveRecording(file)
         }
@@ -2860,8 +2922,13 @@ class MirrorViewModel @JvmOverloads constructor(
                         if (failure == null) R.string.recording_saved else R.string.recording_save_failed)
                 }
                 // Only the file that was copied: a newer offer must not be discarded unsaved.
-                if ((failure == null || cleared) && _finishedRecording.value == file) {
-                    consumeFinishedRecording(keep = false)
+                if (_finishedRecording.value == file) {
+                    if (failure == null) consumeFinishedRecording(keep = false)
+                    else if (cleared) {
+                        val shared = sharedFinishedRecording == file
+                        consumeFinishedRecording(keep = true)
+                        if (!shared) withContext(Dispatchers.IO) { preserveRecording(file) }
+                    }
                 }
                 pendingFinishedRecording?.let {
                     pendingFinishedRecording = null
@@ -3291,6 +3358,8 @@ class MirrorViewModel @JvmOverloads constructor(
 
     /** Tears the session down; returns the notice for a transfer it cut off, if there was one. */
     private fun detachSession(): String? {
+        videoStartup?.stop()
+        videoStartup = null
         resetLiveTyping()
         desktopResizeJob?.cancel()
         desktopResizeJob = null

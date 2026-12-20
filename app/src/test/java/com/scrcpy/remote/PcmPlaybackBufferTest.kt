@@ -9,6 +9,21 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
 class PcmPlaybackBufferTest {
+    @Test fun stalePollAfterResetLeavesTheNewTimelineForTheWriter() {
+        val queue = PcmPlaybackBuffer(2, 4, 8)
+        val old = queue.discardRevision
+        queue.offer(byteArrayOf(1, 2), 2, 100)
+        queue.discardQueued()
+        queue.offer(byteArrayOf(3, 4), 2, 200)
+        val out = ByteArray(2)
+        assertEquals(0, queue.pollChunk(out, 0, expectedRevision = old).length)
+        assertEquals(1, queue.queuedFrames)
+        val fresh = queue.pollChunk(out, 0)
+        assertTrue(fresh.discontinuity)
+        assertEquals(200L, fresh.ptsUs)
+        assertArrayEquals(byteArrayOf(3, 4), out)
+    }
+
     @Test fun untimedAudioCannotSwallowTheFirstTimedFrame() {
         val buffer = PcmPlaybackBuffer(2, 8, 16, 48_000)
         buffer.offer(byteArrayOf(1, 2, 3, 4), 4)

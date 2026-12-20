@@ -68,6 +68,28 @@ class AudioPresentationClockTest {
         assertEquals(VideoPresentation.Immediate, ready().videoPresentation(basePts - 200_000, now))
     }
 
+    @Test fun losingAudioClearsTheLastOffsetWithoutWaitingForAnotherVideoFrame() {
+        val clock = ready()
+        clock.videoPresentation(basePts + 150_000, now)
+        assertEquals(100, clock.diagnostics().videoAheadMs)
+        clock.observe(null, PcmPlaybackStats(0, 9_600, 0), now)
+        assertFalse(clock.diagnostics().clockReady)
+        assertNull(clock.diagnostics().videoAheadMs)
+        assertEquals(0, clock.diagnostics().videoDelayMs)
+        clock.observe(PcmPresentation(2_400, now, true, 0), PcmPlaybackStats(0, 9_600, 0), now)
+        assertTrue(clock.diagnostics().clockReady)
+        assertNull(clock.diagnostics().videoAheadMs)
+    }
+
+    @Test fun untimedSamplesImmediatelyInvalidateThePreviousClockReading() {
+        val clock = ready()
+        clock.videoPresentation(basePts + 150_000, now)
+        clock.record(9_600, 480, null, 48_000)
+        assertFalse(clock.diagnostics().clockReady)
+        assertNull(clock.diagnostics().videoAheadMs)
+        assertEquals(0, clock.diagnostics().videoDelayMs)
+    }
+
     @Test fun droppedPcmUsesRetainedSampleTimestampWithoutCountingDiscardedFramesAsPlayed() {
         val clock = AudioPresentationClock(true)
         clock.record(0, 480, basePts, 48_000)

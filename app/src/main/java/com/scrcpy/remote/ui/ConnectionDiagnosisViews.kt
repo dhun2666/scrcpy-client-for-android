@@ -1,7 +1,6 @@
 package com.scrcpy.remote.ui
 
 import android.content.ActivityNotFoundException
-import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
 import android.provider.Settings
@@ -45,6 +44,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import android.widget.Toast
 import com.scrcpy.remote.R
+import com.scrcpy.remote.session.ClipboardKeys
 import com.scrcpy.remote.session.ConnectionDiagnosis
 import com.scrcpy.remote.session.DiagnosisAction
 import com.scrcpy.remote.session.FailureReport
@@ -92,7 +92,7 @@ internal fun ConnectionDiagnosisPanel(
                 }, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.diag_action_settings)) }
                 DiagnosisAction.COPY_DETAILS -> OutlinedButton(onClick = {
                     context.getSystemService(ClipboardManager::class.java)
-                        ?.setPrimaryClip(ClipData.newPlainText(clipLabel, details))
+                        ?.setPrimaryClip(ClipboardKeys.diagnosticClip(clipLabel, details))
                     Toast.makeText(context, copied, Toast.LENGTH_SHORT).show()
                 }, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.diag_action_copy)) }
                 DiagnosisAction.DETAILS -> OutlinedButton(onClick = { showDetails = !showDetails },
