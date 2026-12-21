@@ -1,5 +1,12 @@
 # Changelog
 
+## 3.6.4
+
+### Added
+- Mirror and control an Android device plugged into a Mac mini or another computer. Use **Connect via SSH** in Add device or Profile tools, verify the host fingerprint and sign in with a password or private key.
+- Pick a USB target by model and serial. See which devices need approval and refresh after unlocking the target. Reconnect checks the same serial even when the computer assigns a new ADB transport ID.
+- Route server setup, video, audio, controls and file transfers through SSH to the computer’s loopback ADB server. A changed host key blocks sign-in. The app keeps credentials in memory for the session.
+
 ## 3.6.3
 
 ### Performance

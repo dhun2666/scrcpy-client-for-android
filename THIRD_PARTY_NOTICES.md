@@ -13,6 +13,7 @@ Every runtime component shipped with the application is permissively licensed, a
 | SPAKE2 | BoringSSL port | Apache-2.0 | `Spake2.java` in `:libadb`, ported from BoringSSL `spake25519.cc` |
 | Conscrypt | 2.7.0 | Apache-2.0 (with BoringSSL and Chromium notices) | TLS 1.3 provider for ADB wireless debugging |
 | Bouncy Castle (`bcprov`, `bcpkix`, `bcutil`) | 1.86 | Bouncy Castle License (MIT-style) | X.509 certificate generation for ADB identity |
+| [JSch](https://github.com/mwiede/jsch) | 2.28.9 | BSD-3-Clause (with JZlib and jBCrypt notices) | SSH authentication and forwarding to a computer's local ADB server |
 | Android Jetpack & Jetpack Compose | Per [`runtime-artifacts.json`](third_party/runtime-artifacts.json) | Apache-2.0 | UI, lifecycle, activity, core, and graphics libraries |
 | Kotlin standard library | 2.4.20 | Apache-2.0 (with NOTICE) | Runtime library |
 | kotlinx.coroutines, kotlinx.serialization | 1.11.0 | Apache-2.0 | Concurrency and JSON serialization |

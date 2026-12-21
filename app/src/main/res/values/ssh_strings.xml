@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ssh_title">USB via SSH</string>
+    <string name="ssh_open">Connect via SSH</string>
+    <string name="ssh_setup">Plug the Android device into your Mac or PC. Enable USB debugging, run adb devices on the computer and approve the prompt on the device.</string>
+    <string name="ssh_setup_mac">On a Mac, turn on Remote Login in System Settings → General → Sharing. Use the Mac account name and SSH port below.</string>
+    <string name="ssh_host">Computer address</string>
+    <string name="ssh_user">SSH username</string>
+    <string name="ssh_port">SSH port</string>
+    <string name="ssh_check">Check host key</string>
+    <string name="ssh_trust">Trust this key</string>
+    <string name="ssh_fingerprint">Verify the %1$s fingerprint for %2$s on the computer before continuing.</string>
+    <string name="ssh_verify_help">On macOS, compare it with the matching host public key in /etc/ssh using ssh-keygen -lf.</string>
+    <string name="ssh_password">Password</string>
+    <string name="ssh_private_key">Private key</string>
+    <string name="ssh_select_key">Choose SSH key file</string>
+    <string name="ssh_replace_key">Change SSH key file</string>
+    <string name="ssh_passphrase">Key passphrase (optional)</string>
+    <string name="ssh_ephemeral">Only the trusted host fingerprint is saved. Login credentials stay in memory for this session.</string>
+    <string name="ssh_find">Find USB devices</string>
+    <string name="ssh_pick">Choose a USB device</string>
+    <string name="ssh_refresh">Refresh</string>
+    <string name="ssh_no_devices">No USB devices found. Check the cable and USB debugging, then run adb devices -l on the computer.</string>
+    <string name="ssh_unauthorized">Unlock the device and allow USB debugging.</string>
+    <string name="ssh_not_ready">Unavailable · %1$s</string>
+    <string name="ssh_duplicate">More than one USB device has this serial. Unplug the others.</string>
+    <string name="ssh_verified">Trusted host · %1$s</string>
+    <string name="ssh_forget">Forget this host key</string>
+    <string name="ssh_forget_confirm">Forget the trusted key for %1$s? Verify the new fingerprint on the computer before trusting it.</string>
+    <string name="ssh_back">Edit connection</string>
+    <string name="ssh_connecting_usb">Connecting to %1$s over SSH and USB…</string>
+    <string name="ssh_error_connect">Could not reach the SSH server. Check the computer address, port and Remote Login.</string>
+    <string name="ssh_error_auth">SSH sign-in failed. Check the account, login method and credentials.</string>
+    <string name="ssh_error_key">Could not open this private key. Choose an OpenSSH or PEM key under 128 KB and check its passphrase.</string>
+    <string name="ssh_error_changed">SSH host key changed. Connection blocked. Verify the computer and its fingerprint before forgetting the previous key.</string>
+    <string name="ssh_error_adb">Could not reach ADB through SSH. Run adb start-server on the computer and allow SSH forwarding to 127.0.0.1 port 5037.</string>
+    <string name="ssh_error_device_gone">The selected USB device is no longer available or its serial is ambiguous. Check the cable and select it again.</string>
+    <string name="ssh_error_not_ready">The USB device is offline or unauthorized. Unlock it and approve USB debugging on the device.</string>
+    <string name="ssh_error_expired">SSH sign-in expired. Return to your devices and choose Connect via SSH again.</string>
+    <string name="ssh_interrupted">The SSH or USB connection was interrupted. Check Remote Login, the USB cable and adb devices on the computer.</string>
+</resources>

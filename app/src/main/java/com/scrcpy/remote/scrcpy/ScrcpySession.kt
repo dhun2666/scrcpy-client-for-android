@@ -4,14 +4,15 @@ import android.content.Context
 import android.util.Log
 import com.scrcpy.remote.R
 import com.scrcpy.remote.adb.AdbDeviceConnection
-import com.scrcpy.remote.adb.AdbStreamChannel
+import com.scrcpy.remote.adb.DirectTransport
+import com.scrcpy.remote.adb.MirrorTransport
+import com.scrcpy.remote.ssh.SshRoute
 import com.scrcpy.remote.adb.AdbSync
 import com.scrcpy.remote.adb.EndpointHost
 import com.scrcpy.remote.adb.SyncChannel
 import com.scrcpy.remote.session.CheckupStage
 import com.scrcpy.remote.session.DeviceAppPages
 import com.scrcpy.remote.session.StartupResources
-import io.github.muntashirakon.adb.AdbStream
 import java.io.Closeable
 import java.io.DataInputStream
 import java.io.EOFException
@@ -29,10 +30,10 @@ import java.util.concurrent.locks.ReentrantLock
  */
 class ScrcpySession private constructor(
     private val appContext: Context,
-    private val adb: AdbDeviceConnection,
-    private val shellStream: AdbStream,
-    private val sockets: List<AdbStream>,
-    private val audioSocket: AdbStream?,
+    private val adb: MirrorTransport,
+    private val shellStream: SyncChannel,
+    private val sockets: List<SyncChannel>,
+    private val audioSocket: SyncChannel?,
     val deviceName: String,
     val videoReader: ScrcpyStreamReader?,
     val audioReader: ScrcpyStreamReader?,
@@ -69,7 +70,7 @@ class ScrcpySession private constructor(
             Log.w(TAG, "Control channel could not be drained", e)
         } finally {
             try { controller?.stop() } catch (e: Throwable) { Log.w(TAG, "Control stop failed", e) }
-            closeTransportResources(sockets, shellStream, Closeable { adb.disconnect() })
+            closeTransportResources(sockets, shellStream, adb)
         }
     }
 
@@ -92,7 +93,7 @@ class ScrcpySession private constructor(
      */
     @Throws(IOException::class)
     fun listApps(): List<DeviceApp> {
-        deployServer(appContext, server, deployment = serverDeployment) { AdbStreamChannel(adb.openSync()) }
+        deployServer(appContext, server, deployment = serverDeployment) { adb.openSync() }
         return DeviceAppListParser.parseServerOutput(
             adb.runShellCommand(listAppsCommand(server))
         )
@@ -107,7 +108,7 @@ class ScrcpySession private constructor(
      */
     @Throws(IOException::class)
     fun listVideoEncoders(): List<DeviceEncoder> {
-        deployServer(appContext, server, deployment = serverDeployment) { AdbStreamChannel(adb.openSync()) }
+        deployServer(appContext, server, deployment = serverDeployment) { adb.openSync() }
         return DeviceEncoderListParser.parseServerOutput(
             adb.runShellCommand(listEncodersCommand(server))
         )
@@ -121,7 +122,7 @@ class ScrcpySession private constructor(
      */
     @Throws(IOException::class)
     fun listAudioEncoders(): List<DeviceEncoder> {
-        deployServer(appContext, server, deployment = serverDeployment) { AdbStreamChannel(adb.openSync()) }
+        deployServer(appContext, server, deployment = serverDeployment) { adb.openSync() }
         return DeviceEncoderListParser.parseServerOutput(
             adb.runShellCommand(listEncodersCommand(server)),
             type = "audio",
@@ -136,7 +137,7 @@ class ScrcpySession private constructor(
      */
     @Throws(IOException::class)
     fun listDisplays(): List<DeviceDisplay> {
-        deployServer(appContext, server, deployment = serverDeployment) { AdbStreamChannel(adb.openSync()) }
+        deployServer(appContext, server, deployment = serverDeployment) { adb.openSync() }
         return DeviceDisplayListParser.parseServerOutput(
             adb.runShellCommand(listDisplaysCommand(server))
         )
@@ -150,7 +151,7 @@ class ScrcpySession private constructor(
      */
     @Throws(IOException::class)
     fun listCameras(): List<DeviceCamera> {
-        deployServer(appContext, server, deployment = serverDeployment) { AdbStreamChannel(adb.openSync()) }
+        deployServer(appContext, server, deployment = serverDeployment) { adb.openSync() }
         return DeviceCameraListParser.parseServerOutput(
             adb.runShellCommand(listCamerasCommand(server))
         )
@@ -178,7 +179,7 @@ class ScrcpySession private constructor(
         onCommit: () -> Unit = {},
     ): SentFile {
         val remotePath = pushFile(
-            openSync = { AdbStreamChannel(adb.openSync()) },
+            openSync = { adb.openSync() },
             source = source,
             size = size,
             displayName = displayName,
@@ -216,7 +217,7 @@ class ScrcpySession private constructor(
         onChannelClosed: (Closeable) -> Unit = {},
         onInstalling: () -> Unit = {},
     ): String = installPackage(
-        openSync = { AdbStreamChannel(adb.openSync()) },
+        openSync = { adb.openSync() },
         runShell = { command, timeoutMs -> adb.runShellCommand(command, timeoutMs) },
         source = source,
         size = size,
@@ -241,7 +242,7 @@ class ScrcpySession private constructor(
         onChannelClosed: (Closeable) -> Unit = {},
         onInstalling: () -> Unit = {},
     ): String = installPackages(
-        openSync = { AdbStreamChannel(adb.openSync()) },
+        openSync = { adb.openSync() },
         runShell = { command, timeoutMs -> adb.runShellCommand(command, timeoutMs) },
         parts = parts,
         onProgress = onProgress,
@@ -616,40 +617,46 @@ class ScrcpySession private constructor(
             onStage: (CheckupStage) -> Unit = {},
             onUserAuthorisation: () -> Unit = {},
             onVirtualDisplayId: (Int) -> Unit = {},
+            ssh: SshRoute? = null,
         ): ScrcpySession {
             require(host.isNotBlank() && port in 1..65535) { "Invalid ADB address or port" }
-            val adb = AdbDeviceConnection.create(context)
-            startup.trackTransport(Closeable { adb.disconnect() })
-            val sockets = mutableListOf<AdbStream>()
-            // Held outside the attempt so a failure anywhere after the server starts can still be
-            // reported with what the server said about it.
+            val sockets = mutableListOf<SyncChannel>()
+            // Keep the server's diagnostics even when a later stream fails to open.
             var serverLog: StringBuilder? = null
             var logReader: Thread? = null
             try {
                 startup.checkActive()
                 onStatus(context.getString(R.string.status_connecting, EndpointHost.label(host, port)))
-                // Said as soon as the device asks, not after a timeout: the user is looking at
-                // this screen, and the prompt is on the other one.
-                adb.setUserAuthorisationListener {
-                    onUserAuthorisation()
-                    onStage(CheckupStage.AUTHORIZE)
-                    onStatus(context.getString(R.string.status_accept_on_device, host))
-                }
-                val handshake = try {
-                    adb.connect(host, port)
-                } finally {
-                    // The library creates its connection object only once TCP has connected, so
-                    // its presence is observed proof the address was reached, even when the
-                    // handshake that follows fails.
-                    if (adb.adbConnection != null) onStage(CheckupStage.AUTHORIZE)
-                }
-                if (!handshake) {
-                    throw java.net.SocketTimeoutException("The device did not finish the ADB handshake.")
+                val adb: MirrorTransport = if (ssh != null) {
+                    onStatus(context.getString(R.string.ssh_connecting_usb, ssh.device.label))
+                    ssh.connect(startup) { onStage(CheckupStage.AUTHORIZE) }
+                } else {
+                    val adb = AdbDeviceConnection.create(context)
+                    val direct = startup.trackTransport(DirectTransport(adb))
+                    // Said as soon as the device asks, not after a timeout: the user is looking at
+                    // this screen, and the prompt is on the other one.
+                    adb.setUserAuthorisationListener {
+                        onUserAuthorisation()
+                        onStage(CheckupStage.AUTHORIZE)
+                        onStatus(context.getString(R.string.status_accept_on_device, host))
+                    }
+                    val handshake = try {
+                        adb.connect(host, port)
+                    } finally {
+                        // The library creates its connection object only once TCP has connected, so
+                        // its presence is observed proof the address was reached, even when the
+                        // handshake that follows fails.
+                        if (adb.adbConnection != null) onStage(CheckupStage.AUTHORIZE)
+                    }
+                    if (!handshake) {
+                        throw java.net.SocketTimeoutException("The device did not finish the ADB handshake.")
+                    }
+                    direct
                 }
 
                 onStage(CheckupStage.DEPLOY)
                 onStatus(context.getString(R.string.status_preparing_server))
-                fun sync() = AdbStreamChannel(startup.track(adb.openSync()))
+                fun sync() = startup.track(adb.openSync())
                 deployServer(
                     context = context,
                     server = options.server,
@@ -667,7 +674,7 @@ class ScrcpySession private constructor(
                 val log = StringBuilder()
                 val createdDisplayId = AtomicInteger(-1)
                 serverLog = log
-                logReader = startLogReader(stream.openInputStream(), log) { id ->
+                logReader = startLogReader(stream.input, log) { id ->
                     if (createdDisplayId.getAndSet(id) != id) onVirtualDisplayId(id)
                 }
 
@@ -679,7 +686,7 @@ class ScrcpySession private constructor(
                 fun nextSocket(purpose: String): InputStream {
                     val socket = startup.track(awaitSocket(adb, options.socketName, log, purpose, startup, logReader))
                     sockets += socket
-                    return socket.openInputStream()
+                    return socket.input
                 }
 
                 val videoInput = if (options.video) nextSocket("video") else null
@@ -690,7 +697,7 @@ class ScrcpySession private constructor(
                 } else {
                     null
                 }
-                val controlInput = controlSocket?.openInputStream()
+                val controlInput = controlSocket?.input
 
                 val firstInput = videoInput ?: audioInput ?: controlInput
                     ?: throw IOException("At least one of video, audio or control must be enabled")
@@ -703,7 +710,7 @@ class ScrcpySession private constructor(
                 val videoReader = videoInput?.let { ScrcpyStreamReader(it) }
                 val audioReader = audioInput?.let { ScrcpyStreamReader(it) }
                 val controller = controlSocket?.let {
-                    ScrcpyController(it.openOutputStream(), onControlFailure, onTouchWritten)
+                    ScrcpyController(it.output, onControlFailure, onTouchWritten)
                 }
                 if (controller != null) startup.track(Closeable { controller.stop() })
                 val deviceMessageReader = controlInput?.let { DeviceMessageReader(it) }
@@ -794,13 +801,13 @@ class ScrcpySession private constructor(
             }
 
         private fun awaitSocket(
-            adb: AdbDeviceConnection,
+            adb: MirrorTransport,
             socketName: String,
             serverLog: StringBuilder,
             purpose: String,
             startup: StartupResources,
             logReader: Thread? = null,
-        ): AdbStream {
+        ): SyncChannel {
             var exitedAt = 0L
             val deadline = System.nanoTime() + SOCKET_TIMEOUT_MS * 1_000_000
             var lastError: Exception? = null
@@ -839,7 +846,7 @@ class ScrcpySession private constructor(
         }
 
         /** The device's API level, or null when it cannot be read: only an explanation depends on it. */
-        private fun readTargetSdk(adb: AdbDeviceConnection): Int? = try {
+        private fun readTargetSdk(adb: MirrorTransport): Int? = try {
             PlaybackDuplication.parseSdk(adb.runShellCommand("getprop ro.build.version.sdk", SDK_QUERY_TIMEOUT_MS))
         } catch (e: IOException) {
             Log.w(TAG, "Could not read the device's Android version", e)

@@ -38,7 +38,7 @@ class AdbStreamChannel(
     }
 }
 
-private class RawAdbStreamChannel(private val stream: AdbStream) : SyncChannel {
+internal class RawAdbStreamChannel(private val stream: AdbStream) : SyncChannel {
     // Opened once: the library hands back a new wrapper per call.
     override val input: InputStream by lazy { stream.openInputStream() }
     override val output: OutputStream by lazy { stream.openOutputStream() }

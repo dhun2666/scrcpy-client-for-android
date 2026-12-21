@@ -22,6 +22,9 @@ import com.scrcpy.remote.data.DeviceRepository
 import com.scrcpy.remote.data.MirrorSettings
 import com.scrcpy.remote.data.PlaybackSyncMode
 import com.scrcpy.remote.data.sameEndpoint
+import com.scrcpy.remote.ssh.SshFailure
+import com.scrcpy.remote.ssh.SshHandoff
+import com.scrcpy.remote.ssh.SshProblem
 import com.scrcpy.remote.adb.ConnectionPortResult
 import com.scrcpy.remote.adb.EndpointHost
 import com.scrcpy.remote.adb.NsdConnectionPortDiscovery
@@ -76,7 +79,9 @@ sealed interface MirrorUiState {
      * must not append a generic "check the address and network" hint that repeats or contradicts
      * more specific advice.
      */
-    data class Failed(val message: String, val guided: Boolean = false) : MirrorUiState
+    data class Failed(
+        val message: String, val guided: Boolean = false, val retryable: Boolean = true,
+    ) : MirrorUiState
     data object Disconnected : MirrorUiState
 }
 
@@ -561,6 +566,7 @@ class MirrorViewModel @JvmOverloads constructor(
         onRouteChanged = { audio?.resetTimeline() },
     )
     private var request: ConnectionRequest? = null
+    internal val viaSsh get() = request?.ssh != null
     private var recovery = ConnectionRecoveryPolicy.State()
     private var recoveryJob: Job? = null
     private var stableJob: Job? = null
@@ -701,19 +707,29 @@ class MirrorViewModel @JvmOverloads constructor(
         historyDeviceId: String? = null,
         /** The link that opened the session asked for options of its own; see [sessionChoicesInEffect]. */
         linkOptions: Boolean = false,
+        sshId: String? = null,
         settingsProvider: () -> MirrorSettings = { settings },
     ) {
         val current = request
         if (current != null) {
-            if (sameEndpoint(current.host, current.port, host, port)) return
+            if (current.ssh?.id == sshId && sameEndpoint(current.host, current.port, host, port)) return
             // A different destination: tear the old one down first, so the connection, the
             // foreground service and the screen all describe the same device.
             disconnect()
         } else if (session != null || connectJob?.isActive == true) {
             return
         }
-        request = ConnectionRequest(host, port, deviceId = historyDeviceId, linkOptions = linkOptions, settingsProvider = settingsProvider)
-        discoveryAllowed = allowPortDiscovery
+        val ssh = sshId?.let { SshHandoff.take(it, host, port) }
+        if (sshId != null && ssh == null) {
+            // The process was killed or this intent was replayed. Never dial SSH as direct ADB.
+            _state.value = MirrorUiState.Failed(
+                getApplication<Application>().getString(SshProblem.EXPIRED.messageId),
+                guided = true, retryable = false)
+            return
+        }
+        request = ConnectionRequest(host, port, deviceId = historyDeviceId, linkOptions = linkOptions,
+            ssh = ssh, settingsProvider = settingsProvider)
+        discoveryAllowed = ssh == null && allowPortDiscovery
         recovery = ConnectionRecoveryPolicy.State()
         establishedSession = false
         retryPort = null
@@ -784,6 +800,7 @@ class MirrorViewModel @JvmOverloads constructor(
                     awaitStartup(handoff, startup) {
                         ScrcpySession.start(
                             getApplication(), host, port, settings.toOptions().copy(flexDisplay = desktop != null),
+                            ssh = connection.ssh,
                             onStatus = { status -> post(token) { _state.value = MirrorUiState.Connecting(status) } },
                             // Recorded on the startup thread before anything else can happen, so a
                             // failure that follows is attributed to the step that was running.
@@ -3159,6 +3176,7 @@ class MirrorViewModel @JvmOverloads constructor(
     fun disconnect() {
         resetLiveTyping()
         cancelRecovery()
+        request?.ssh?.close()
         request = null
         establishedSession = false
         checkupTracker = null
@@ -3205,17 +3223,25 @@ class MirrorViewModel @JvmOverloads constructor(
         val serverLog = session?.serverOutput().orEmpty()
         val interrupted = detachSession()
         val kind = ConnectionRecoveryPolicy.classify(error)
-        failureGuided = ConnectionFailureGuidance.guidanceFor(kind) != null
+        failureGuided = viaSsh || ConnectionFailureGuidance.guidanceFor(kind) != null
         failedCheckup = checkupTracker?.fail(kind)
         checkupTracker = null
         failedHistory = recordProblem(failedCheckup, kind)
         _failureHistory.value = failedHistory
         // Worded from how far the attempt got: a connection lost after the device answered was
         // reported as an address that could not be reached.
-        val message = describeFailure(error, failedCheckup?.failedStage)
+        val message = if (viaSsh) {
+            val problem = (error as? SshFailure)?.problem
+            val app = getApplication<Application>()
+            when {
+                problem != null -> app.getString(problem.messageId)
+                kind.retryable -> app.getString(R.string.ssh_interrupted)
+                else -> describeFailure(error, failedCheckup?.failedStage)
+            }
+        } else describeFailure(error, failedCheckup?.failedStage)
         failureMessage = message
         _checkup.value = failedCheckup
-        lastFailedReport = request?.let {
+        lastFailedReport = request?.takeIf { it.ssh == null }?.let {
             val port = it.attemptPort
             val diagnosis = ConnectionDiagnoser.diagnose(error, failedCheckup?.failedStage)
             FailureReport(
@@ -3286,6 +3312,7 @@ class MirrorViewModel @JvmOverloads constructor(
     /** The endpoint actually being attempted, including a discovered replacement port. */
     internal fun endpointLabel(): String {
         val connection = request ?: return ""
+        connection.ssh?.let { return "SSH " + it.endpoint.address + " · USB " + it.device.label }
         return EndpointHost.label(connection.host, connection.attemptPort)
     }
 

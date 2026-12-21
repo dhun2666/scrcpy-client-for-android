@@ -17,6 +17,7 @@ internal data class MirrorTarget(
     val port: Int,
     val deviceId: String?,
     val linkOptions: String?,
+    val sshId: String? = null,
 ) {
     /**
      * Whether [other] asks for the session this already describes.
@@ -27,7 +28,7 @@ internal data class MirrorTarget(
      */
     fun sameSessionAs(other: MirrorTarget): Boolean =
         sameEndpoint(host, port, other.host, other.port) &&
-            deviceId == other.deviceId &&
+            deviceId == other.deviceId && sshId == other.sshId &&
             linkOptions.orEmpty() == other.linkOptions.orEmpty()
 
     companion object {
@@ -40,6 +41,7 @@ internal data class MirrorTarget(
                 port = intent.getIntExtra(MirrorActivity.EXTRA_PORT, MirrorActivity.DEFAULT_PORT),
                 deviceId = intent.getStringExtra(MirrorActivity.EXTRA_DEVICE_ID),
                 linkOptions = intent.getStringExtra(MirrorActivity.EXTRA_LINK_OPTIONS),
+                sshId = intent.getStringExtra(MirrorActivity.EXTRA_SSH_ID),
             )
         }
     }

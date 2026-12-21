@@ -29,6 +29,14 @@
 -keep class io.github.muntashirakon.adb.** { *; }
 -dontwarn io.github.muntashirakon.adb.**
 
+# JSch names its algorithms and authentication handlers in a runtime registry.
+-keep class com.jcraft.jsch.** { *; }
+-dontwarn org.ietf.jgss.**
+-dontwarn org.newsclub.net.unix.**
+-dontwarn com.sun.jna.**
+-dontwarn org.apache.logging.log4j.**
+-dontwarn org.slf4j.**
+
 # Line numbers make obfuscated release stack traces usable.
 -keepattributes SourceFile,LineNumberTable
 -renamesourcefileattribute SourceFile

@@ -30,6 +30,15 @@
       "artifacts": []
     },
     {
+      "name": "JSch",
+      "version": "2.28.9",
+      "license": "BSD 3-Clause, with JZlib and jBCrypt notices",
+      "copyright": "Copyright (c) 2002-2015 Atsuhiko Yamanaka, JCraft,Inc.",
+      "url": "https://github.com/mwiede/jsch",
+      "files": ["licenses/jsch-LICENSE.txt", "licenses/jsch-LICENSE.JZlib.txt", "licenses/jsch-LICENSE.jBCrypt.txt"],
+      "artifacts": ["com.github.mwiede:jsch"]
+    },
+    {
       "name": "Conscrypt",
       "version": "2.7.0",
       "license": "Apache License 2.0, with BoringSSL and Chromium terms for parts",
