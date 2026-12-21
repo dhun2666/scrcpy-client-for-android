@@ -1,5 +1,12 @@
 # Changelog
 
+## 3.6.5
+
+### USB mirroring over SSH
+- This release brings the 3.6.4 SSH preview to the public APK. Install build 93 over 3.6.2 or the 3.6.4 preview to keep your saved devices and settings.
+- On the controller, open **Add device → Connect via SSH** to mirror an Android device plugged into a Mac mini or another computer. [Follow the setup guide](README.md#mirror-a-usb-device-through-a-mac-mini-over-ssh) to verify the computer’s fingerprint, sign in and select the USB device.
+- The SSH connection and bundled scrcpy 5.1 server are unchanged from build 92. This release also includes the [recording, audio and playback fixes in 3.6.3](#363).
+
 ## 3.6.4
 
 ### Added

@@ -2,11 +2,11 @@
 
 Mirror and control one Android device from another over Wi-Fi or through a computer connected to the target by USB. Stream video and audio, send files, and manage apps from your phone or tablet.
 
-**[Download the v3.6.2 APK](https://github.com/dhun2666/scrcpy-client-for-android/releases/download/v3.6.2/scrcpy-client-for-android-v3.6.2-universal.apk)** · [SHA-256 checksum](https://github.com/dhun2666/scrcpy-client-for-android/releases/download/v3.6.2/scrcpy-client-for-android-v3.6.2-universal.apk.sha256) · [Release notes](https://github.com/dhun2666/scrcpy-client-for-android/releases/tag/v3.6.2)
+**[Download the v3.6.5 APK](https://github.com/dhun2666/scrcpy-client-for-android/releases/download/v3.6.5/scrcpy-client-for-android-v3.6.5-universal.apk)** · [SHA-256 checksum](https://github.com/dhun2666/scrcpy-client-for-android/releases/download/v3.6.5/scrcpy-client-for-android-v3.6.5-universal.apk.sha256) · [Release notes](https://github.com/dhun2666/scrcpy-client-for-android/releases/tag/v3.6.5)
 
-Install this universal APK (version code 90) on the **controller** running Android 8.0 or later. This optimized sideload build uses the same development key as the public 3.6.0 APK. Install it over 3.6.0 to keep your saved devices.
+Install this universal APK (version code 93) on the **controller** running Android 8.0 or later. This optimized sideload build uses the same development key as the public 3.6.2 APK and the 3.6.4 SSH preview. Install it over either version to keep your saved devices and settings.
 
-**[3.6.4 SSH preview](CHANGELOG.md#364)** · Build 92 adds [USB mirroring over SSH](#mirror-a-usb-device-through-a-mac-mini-over-ssh) on top of 3.6.3. Build this branch to try it. The public download above is still 3.6.2.
+**[New in 3.6.5](CHANGELOG.md#365)** · [Mirror an Android device plugged into a Mac mini or another computer](#mirror-a-usb-device-through-a-mac-mini-over-ssh). Choose **Add device → Connect via SSH** on the controller. The target can keep wireless debugging off.
 
 [Connect a device](#connecting-to-a-device) · [Choose a preset](#choosing-a-preset) · [Troubleshoot](#troubleshooting) · [Documentation](#documentation) · [License](LICENSE)
 
