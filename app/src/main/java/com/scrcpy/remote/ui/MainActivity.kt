@@ -938,6 +938,7 @@ private fun MainScreen(
     var editBaseline by rememberSaveable(stateSaver = SavedDeviceDraftSaver) { mutableStateOf<SavedDevice?>(null) }
     var showDeviceDialog by rememberSaveable { mutableStateOf(false) }
     var showPairDialog by rememberSaveable { mutableStateOf(false) }
+    var showSshDialog by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(openPairing) { if (openPairing) { showPairDialog = true; onPairingOpened() } }
     val connectionCheck by viewModel.connectionCheck.collectAsState()
     var showSettings by rememberSaveable { mutableStateOf(false) }
@@ -1044,6 +1045,8 @@ private fun MainScreen(
                             onClick = { showTools = true },
                         ) { Icon(Icons.Outlined.SettingsBackupRestore, stringResource(R.string.profile_tools_menu)) }
                         DropdownMenu(expanded = showTools, onDismissRequest = { showTools = false }) {
+                            if (!sharePending) DropdownMenuItem(text = { Text(stringResource(R.string.ssh_open)) },
+                                onClick = { showTools = false; showSshDialog = true })
                             DropdownMenuItem(text = { Text(stringResource(R.string.profile_tools_export)) },
                                 leadingIcon = { Icon(Icons.Outlined.Upload, null) },
                                 onClick = { showTools = false; confirmExport = true })
@@ -1201,8 +1204,12 @@ private fun MainScreen(
         )
     }
 
+    if (showSshDialog && !sharePending) SshConnectionDialog(onDismiss = { showSshDialog = false })
     if (showDeviceDialog) {
         DeviceEditorDialog(
+            onSsh = if (sharePending) null else {
+                { showDeviceDialog = false; showSshDialog = true }
+            },
             device = duplicateDraft ?: pairedDraft ?: editBaseline,
             duplicate = duplicateDraft != null,
             isNewDraft = pairedDraft != null,

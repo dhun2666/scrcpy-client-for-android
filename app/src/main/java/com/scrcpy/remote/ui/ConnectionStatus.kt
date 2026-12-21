@@ -54,7 +54,7 @@ internal fun ConnectionStatus(
     message: String,
     connecting: Boolean,
     onDismiss: () -> Unit,
-    onRetry: () -> Unit = {},
+    onRetry: (() -> Unit)? = {},
     showGenericHint: Boolean = true,
     /** The steps the current or failed attempt got through; null when none was made. */
     checkup: ConnectionCheckup? = null,
@@ -94,7 +94,7 @@ internal fun ConnectionStatus(
                         modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
                     // A message that already says what to do must not be followed by generic
                     // advice that repeats or contradicts it.
-                    if (connecting || showGenericHint) {
+                    if (showGenericHint) {
                         Text(stringResource(if (connecting) R.string.release_connecting_help else R.string.release_connection_check),
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                             textAlign = TextAlign.Center)
@@ -105,7 +105,7 @@ internal fun ConnectionStatus(
                 }
                 FlowRow(Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
-                    if (!connecting) Button(onClick = onRetry, modifier = Modifier.heightIn(min = 48.dp)) {
+                    if (!connecting && onRetry != null) Button(onClick = onRetry, modifier = Modifier.heightIn(min = 48.dp)) {
                         Text(stringResource(R.string.reconnect))
                     }
                     if (!connecting && revertLabel != null) {

@@ -108,8 +108,8 @@ android {
         applicationId = "com.scrcpy.remote"
         minSdk = 26
         targetSdk = 36
-        versionCode = 91
-        versionName = "3.6.3"
+        versionCode = 92
+        versionName = "3.6.4"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "PUBLISHER_NAME", buildConfigString(publisherName))
         buildConfigField("String", "PUBLISHER_EMAIL", buildConfigString(publisherEmail))
@@ -260,6 +260,7 @@ dependencies {
     implementation(project(":libadb"))
     implementation(libs.conscrypt.android)
     implementation(libs.bouncycastle.pkix)
+    implementation(libs.jsch)
 
     testImplementation(libs.junit)
     androidTestImplementation(libs.androidx.test.runner)

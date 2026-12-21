@@ -1,12 +1,12 @@
 # Scrcpy Android
 
-Mirror and control one Android device from another over Wi-Fi. Stream video and audio, send files, and manage apps from your phone or tablet.
+Mirror and control one Android device from another over Wi-Fi or through a computer connected to the target by USB. Stream video and audio, send files, and manage apps from your phone or tablet.
 
 **[Download the v3.6.2 APK](https://github.com/dhun2666/scrcpy-client-for-android/releases/download/v3.6.2/scrcpy-client-for-android-v3.6.2-universal.apk)** · [SHA-256 checksum](https://github.com/dhun2666/scrcpy-client-for-android/releases/download/v3.6.2/scrcpy-client-for-android-v3.6.2-universal.apk.sha256) · [Release notes](https://github.com/dhun2666/scrcpy-client-for-android/releases/tag/v3.6.2)
 
 Install this universal APK (version code 90) on the **controller** running Android 8.0 or later. This optimized sideload build uses the same development key as the public 3.6.0 APK. Install it over 3.6.0 to keep your saved devices.
 
-**[3.6.3 preview](CHANGELOG.md#363)** · Build 91 waits for the MP4 to finish when you disconnect, requests a fresh frame if video stalls at startup, and improves audio when you switch outputs. The download above is the published 3.6.2 build.
+**[3.6.4 SSH preview](CHANGELOG.md#364)** · Build 92 adds [USB mirroring over SSH](#mirror-a-usb-device-through-a-mac-mini-over-ssh) on top of 3.6.3. Build this branch to try it. The public download above is still 3.6.2.
 
 [Connect a device](#connecting-to-a-device) · [Choose a preset](#choosing-a-preset) · [Troubleshoot](#troubleshooting) · [Documentation](#documentation) · [License](LICENSE)
 
@@ -69,6 +69,20 @@ These [earlier JDK 17 measurements](https://github.com/dhun2666/scrcpy-client-fo
 
 Only connect to devices you own or are explicitly authorized to control on a trusted local network. When using remote microphone or call-audio sources (`mic*`, `voice-call*`) or MP4 audio recording, you are responsible for complying with all applicable privacy, wiretapping, and all-party consent laws.
 
+### Mirror a USB device through a Mac mini over SSH
+
+Use this when the Android device stays plugged into a computer. The controller needs network access to the computer. The target can keep wireless debugging off.
+
+1. On the Mac, install [Android SDK Platform Tools](https://developer.android.com/tools/releases/platform-tools). Connect the target by USB, enable **USB debugging** and run `adb start-server` followed by `adb devices -l`. Unlock the target, approve this Mac and check that its serial appears with status `device`.
+2. Open **System Settings → General → Sharing → [Remote Login](https://support.apple.com/guide/mac-help/allow-a-remote-computer-to-access-your-mac-mchlp1066/mac)**. Allow the account you intend to use. SSH must permit local TCP forwarding to `127.0.0.1:5037` on the Mac. Keep ADB on that loopback address and leave port 5037 closed to the network.
+3. On the controller, open **Add device → Connect via SSH**. Enter the Mac’s IP address or hostname, its SSH port (usually 22) and your Mac account’s short name. Tap **Check host key**.
+4. Compare the full SHA-256 fingerprint with the corresponding host public key on the Mac. For Ed25519, run `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`. For ECDSA or RSA, use the matching `ssh_host_ecdsa_key.pub` or `ssh_host_rsa_key.pub` file. Tap **Trust this key** only if the fingerprints match.
+5. Enter your account password or choose an SSH private key and its passphrase. Tap **Find USB devices** and select the model and serial to mirror. If the device is awaiting approval, approve it on the target and tap **Refresh**.
+
+Use a computer you trust. It can access the mirrored data and control the target through ADB. The app remembers the host fingerprint for this address and port. Sign-in credentials stay in memory for the session. A changed key blocks sign-in. Verify the change independently before using **Forget this host key** on the connection form.
+
+On reconnect, the app looks for the same USB serial and stops if that choice is ambiguous. If the list is empty, check the cable and update Platform Tools. Older ADB servers must include a `usb:` path and a transport ID in their device listing. This mode also works with other SSH hosts running a compatible local ADB server.
+
 ### Android 11+ Wireless Debugging (Recommended, Encrypted)
 
 1. Connect both devices to the same Wi-Fi network. On the device you want to control, open **Developer options** and enable **Wireless debugging**.
@@ -87,7 +101,7 @@ If you turn Wireless debugging off and on, the connection port can change. The a
 - **The screen stays black.** Unlock the target and try H.264 with **Most responsive**. If only one app is blank, it may block screen capture.
 - **The picture lags behind your gestures.** Try **Low latency** and a smaller preset. If voices and video drift apart, try **Synchronized**. Client latency measures packet receipt through rendering and excludes network transit.
 
-### Using the 3.6.3 preview
+### Recording and playback tips
 
 - **Recording when you disconnect.** Wait for the MP4 to finish, then save, share or discard it. Sharing keeps the save option open. Save or discard the recording before starting another.
 - **No picture at startup.** Keep the mirror visible. After five seconds the client requests a fresh frame. If there is still no picture ten seconds later, the client reports a video startup timeout. The timer pauses while the mirror is hidden or waiting for a display surface.
@@ -218,6 +232,10 @@ With an Android 8.0+ (API 26–36) emulator or authorized test device connected:
 ```bash
 ./gradlew :app:connectedDebugAndroidTest
 ```
+
+The opt-in `com.scrcpy.remote.ssh.SshUsbLiveTest` uses a disposable SSH account and a USB target you explicitly select. It starts the bundled server and reads live audio and video. Use a test controller with the debug APK and its test APK installed. In the debug app’s private cache, put the test password (or key passphrase) in `qa-ssh-secret` without a trailing newline. For key authentication also put the private key in `qa-ssh-key`. The test deletes both temporary files when it finishes. Use only disposable credentials.
+
+Pass the Android test runner `qaSshHost`, `qaSshUser`, `qaSshFingerprint` (the complete independently verified `SHA256:` value), `qaSshSerial` and optionally `qaSshPort`. The test skips when `qaSshHost` is absent.
 
 ### Continuous Integration
 

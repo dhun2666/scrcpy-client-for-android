@@ -38,6 +38,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
@@ -181,6 +182,7 @@ fun DeviceEditorDialog(
     isNewDraft: Boolean = false,
     saving: Boolean = false,
     automaticColor: (id: String) -> Int = ::avatarPaletteIndex,
+    onSsh: (() -> Unit)? = null,
 ) {
     // A new device's id is settled now rather than when it is saved, so the automatic colour shown
     // here is the one it will have.
@@ -214,6 +216,11 @@ fun DeviceEditorDialog(
             ) {
                 if (duplicate) Text(stringResource(R.string.profile_tools_duplicate_help),
                     style = MaterialTheme.typography.bodySmall)
+                if (device == null && onSsh != null) {
+                    OutlinedButton(onClick = onSsh, enabled = !saving, modifier = Modifier.fillMaxWidth()) {
+                        Text(stringResource(R.string.ssh_open))
+                    }
+                }
                 val nameError = !validName && (name.isNotEmpty() || host.isNotEmpty())
                 val hostError = host.isNotEmpty() && !validHost
                 val portError = port.isNotEmpty() && !validPort

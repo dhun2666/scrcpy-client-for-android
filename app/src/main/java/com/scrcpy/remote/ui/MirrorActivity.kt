@@ -328,7 +328,7 @@ class MirrorActivity : ComponentActivity() {
                 // singleTask can update the task's base intent. Preserve its destination without
                 // replaying file extras, and let the manifest choose the reuse/fullscreen route.
                 startActivity(newIntent(this, target.host, target.port, target.deviceId,
-                    linkOptions = target.linkOptions).setAction(ACTION_RETURN_FROM_PIP))
+                    linkOptions = target.linkOptions, sshId = target.sshId).setAction(ACTION_RETURN_FROM_PIP))
             } catch (error: RuntimeException) {
                 pipReturnWatchdog?.cancel()
                 pipReturnWatchdog = null
@@ -452,7 +452,8 @@ class MirrorActivity : ComponentActivity() {
     private fun acceptMirrorIntent(intent: Intent) {
         val next = MirrorTarget.from(intent) ?: return
         val current = MirrorTarget.from(getIntent())
-        if (current == null || !sameEndpoint(current.host, current.port, next.host, next.port)) {
+        if (current == null || current.sshId != next.sshId ||
+            !sameEndpoint(current.host, current.port, next.host, next.port)) {
             viewModel.setInputLocked(false)
         }
         exitAfterRecording = false
@@ -503,6 +504,7 @@ class MirrorActivity : ComponentActivity() {
 
         val host = intent.getStringExtra(EXTRA_HOST).orEmpty()
         val port = intent.getIntExtra(EXTRA_PORT, DEFAULT_PORT)
+        val sshId = intent.getStringExtra(EXTRA_SSH_ID)
         if (host.isEmpty()) {
             finish()
             return
@@ -527,7 +529,7 @@ class MirrorActivity : ComponentActivity() {
         // A recreated recording offer must not revive a session the user explicitly ended.
         if (!exitAfterRecording) {
             viewModel.connect(host, port, settingsFor(initialSettings), allowPortDiscovery = savedDeviceId != null,
-                historyDeviceId = savedDeviceId, linkOptions = !linkRequest.isEmpty) {
+                historyDeviceId = savedDeviceId, linkOptions = !linkRequest.isEmpty, sshId = sshId) {
                 settingsFor(repository.connectionSettings(savedDeviceId))
             }
         }
@@ -839,6 +841,7 @@ class MirrorActivity : ComponentActivity() {
         private const val STATE_PENDING_TARGET = "mirror.pendingTarget"
         private const val STATE_TARGET = "mirror.target"
         internal const val EXTRA_HOST = "host"
+        internal const val EXTRA_SSH_ID = "sshHandoffId"
         internal const val EXTRA_PORT = "port"
         internal const val EXTRA_DEVICE_ID = "deviceId"
         internal const val EXTRA_SHARE_PATH = "sharePath"
@@ -861,11 +864,13 @@ class MirrorActivity : ComponentActivity() {
             sharePath: String? = null,
             shareName: String? = null,
             linkOptions: String? = null,
+            sshId: String? = null,
         ): Intent =
             Intent(context, MirrorActivity::class.java)
                 // The manifest's singleTask mode restores the existing PiP owner to fullscreen
                 // for new requests instead of creating competing ViewModels/service owners.
                 .putExtra(EXTRA_HOST, host)
+                .putExtra(EXTRA_SSH_ID, sshId)
                 .putExtra(EXTRA_PORT, port)
                 .putExtra(EXTRA_DEVICE_ID, deviceId)
                 .putExtra(EXTRA_SHARE_PATH, sharePath)
@@ -875,7 +880,9 @@ class MirrorActivity : ComponentActivity() {
 }
 
 internal fun MirrorTarget.uiStateKey(): List<String?> =
-    arrayListOf(canonicalHost(host), port.toString(), deviceId, linkOptions.orEmpty())
+    arrayListOf(canonicalHost(host), port.toString(), deviceId, linkOptions.orEmpty()).apply {
+        if (sshId != null) add(sshId)
+    }
 
 @Composable
 internal fun TargetScopedMirrorUi(target: MirrorTarget, content: @Composable () -> Unit) {
@@ -1147,7 +1154,8 @@ private fun MirrorScreen(
             is MirrorUiState.Connecting -> if (hideSessionTools) {
                 CameraPipStatus(R.string.camera_pip_connecting)
             } else {
-                ConnectionStatus(current.status, connecting = true, onDismiss = onDisconnect, checkup = checkup)
+                ConnectionStatus(current.status, connecting = true, onDismiss = onDisconnect,
+                    showGenericHint = !viewModel.viaSsh, checkup = checkup.takeUnless { viewModel.viaSsh })
             }
 
             is MirrorUiState.Failed -> if (hideSessionTools) {
@@ -1155,10 +1163,10 @@ private fun MirrorScreen(
             } else ConnectionStatus(
                 message = current.message,
                 connecting = false,
-                onRetry = viewModel::reconnect,
+                onRetry = if (current.retryable) viewModel::reconnect else null,
                 onDismiss = onDisconnect,
                 showGenericHint = !current.guided,
-                checkup = checkup,
+                checkup = checkup.takeUnless { viewModel.viaSsh },
                 history = failureHistory,
                 revertLabel = revertibleChoice?.let {
                     stringResource(R.string.stream_choices_revert, streamChoiceSummary(it, activeSettings?.audioEnabled != false))
