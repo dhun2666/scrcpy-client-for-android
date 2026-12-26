@@ -8,6 +8,7 @@ import com.scrcpy.remote.adb.readShellOutput
 import com.scrcpy.remote.adb.withInactivityDeadline
 import java.io.Closeable
 import java.io.DataInputStream
+import java.io.EOFException
 import java.io.IOException
 
 internal data class UsbDevice(
@@ -28,6 +29,27 @@ internal class AdbHost(private val open: () -> SyncChannel) {
     } catch (_: Refused) {
         // Older platform tools have only the long listing. Accept explicit USB paths only.
         list("host:devices-l", ::parseLegacyDevices)
+    }
+
+    /** Keep one SSH connection while the picker is visible. Legacy servers supply a single list. */
+    suspend fun watchDevices(onList: suspend (List<UsbDevice>, live: Boolean) -> Unit) {
+        open().use { raw ->
+            val bounded = raw.withInactivityDeadline(8_000)
+            try {
+                bounded.request("host:track-devices-proto-text")
+            } catch (_: Refused) {
+                return@use
+            }
+            onList(parseDevices(bounded.readFrame()), true)
+            while (true) {
+                // A quiet USB bus can be idle indefinitely. Once an update starts, bound the
+                // rest of the header and payload just as for the initial snapshot.
+                val first = raw.input.read()
+                if (first < 0) throw EOFException("USB device monitor disconnected")
+                onList(parseDevices(bounded.readFrame(first.toChar())), true)
+            }
+        }
+        onList(list("host:devices-l", ::parseLegacyDevices), false)
     }
 
     private fun list(request: String, parse: (String) -> List<UsbDevice>): List<UsbDevice> =
@@ -75,8 +97,8 @@ internal class AdbHost(private val open: () -> SyncChannel) {
 
     private class Refused : IOException("ADB service unavailable")
 
-    private fun SyncChannel.readFrame(): String {
-        val header = readAscii(4)
+    private fun SyncChannel.readFrame(first: Char? = null): String {
+        val header = if (first == null) readAscii(4) else first + readAscii(3)
         if (header.any { it.digitToIntOrNull(16) == null }) throw SshFailure(SshProblem.ADB)
         return readAscii(header.toInt(16))
     }

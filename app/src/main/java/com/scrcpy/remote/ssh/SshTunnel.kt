@@ -17,6 +17,7 @@ import java.net.Socket
 import java.security.MessageDigest
 import java.util.Base64
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.serialization.Serializable
 
 internal enum class SshProblem(val messageId: Int) {
     CONNECT(R.string.ssh_error_connect),
@@ -31,6 +32,7 @@ internal enum class SshProblem(val messageId: Int) {
 
 internal class SshFailure(val problem: SshProblem) : IOException(problem.name)
 
+@Serializable
 internal data class SshEndpoint(val host: String, val port: Int, val user: String) {
     val address get() = EndpointHost.label(host, port)
     val pinKey get() = "${EndpointHost.normalize(host)}:$port"
