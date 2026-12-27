@@ -6,7 +6,7 @@ Mirror and control one Android device from another over Wi-Fi or through a compu
 
 Install this universal APK (version code 93) on the **controller** running Android 8.0 or later. This optimized sideload build uses the same development key as the public 3.6.2 APK and the 3.6.4 SSH preview. Install it over either version to keep your saved devices and settings.
 
-**[New in 3.6.5](CHANGELOG.md#365)** · [Mirror an Android device plugged into a Mac mini or another computer](#mirror-a-usb-device-through-a-mac-mini-over-ssh). Choose **Add device → Connect via SSH** on the controller. The target can keep wireless debugging off.
+**[3.6.6 preview](CHANGELOG.md#366)** · Build this branch (build 94) to try the new picker. The download above is 3.6.5. [Save an SSH computer and see USB devices appear as you connect or approve them](#mirror-a-usb-device-through-a-mac-mini-over-ssh).
 
 [Connect a device](#connecting-to-a-device) · [Choose a preset](#choosing-a-preset) · [Troubleshoot](#troubleshooting) · [Documentation](#documentation) · [License](LICENSE)
 
@@ -77,7 +77,13 @@ Use this when the Android device stays plugged into a computer. The controller n
 2. Open **System Settings → General → Sharing → [Remote Login](https://support.apple.com/guide/mac-help/allow-a-remote-computer-to-access-your-mac-mchlp1066/mac)**. Allow the account you intend to use. SSH must permit local TCP forwarding to `127.0.0.1:5037` on the Mac. Keep ADB on that loopback address and leave port 5037 closed to the network.
 3. On the controller, open **Add device → Connect via SSH**. Enter the Mac’s IP address or hostname, its SSH port (usually 22) and your Mac account’s short name. Tap **Check host key**.
 4. Compare the full SHA-256 fingerprint with the corresponding host public key on the Mac. For Ed25519, run `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`. For ECDSA or RSA, use the matching `ssh_host_ecdsa_key.pub` or `ssh_host_rsa_key.pub` file. Tap **Trust this key** only if the fingerprints match.
-5. Enter your account password or choose an SSH private key and its passphrase. Tap **Find USB devices** and select the model and serial to mirror. If the device is awaiting approval, approve it on the target and tap **Refresh**.
+5. Enter your account password or choose an SSH private key and its passphrase. Tap **Find USB devices** and select the model and serial to mirror. If the device is awaiting approval, unlock it and approve USB debugging. Tap **Refresh** on 3.6.5 or when using an older ADB server.
+
+**In the 3.6.6 preview**, the **Live USB list** updates automatically as devices connect, disconnect or receive approval.
+
+To reuse an SSH connection in 3.6.6, tap **Save this computer** in the USB picker. You can save up to eight address, port and username combinations. Next time, open **Connect via SSH → Saved computers**, select an entry, check the host key and sign in. To remove an entry, tap its trash icon and confirm. Saved computers stay on this controller and are excluded from device profile exports.
+
+The live picker closes its connection when you dismiss it or move the app to the background. If you return to the sign-in screen, enter your credentials again.
 
 Use a computer you trust. It can access the mirrored data and control the target through ADB. The app remembers the host fingerprint for this address and port. Sign-in credentials stay in memory for the session. A changed key blocks sign-in. Verify the change independently before using **Forget this host key** on the connection form.
 

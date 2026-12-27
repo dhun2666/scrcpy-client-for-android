@@ -4,6 +4,7 @@ import com.scrcpy.remote.adb.SyncChannel
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.IOException
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
@@ -43,6 +44,58 @@ class AdbHostTest {
         assertEquals(listOf("ready", "locked", "offline"), devices.map { it.serial })
         assertEquals("Test Phone", devices.first().label)
         assertEquals(listOf(true, false, false), devices.map { it.ready })
+    }
+
+    @Test fun oneLiveChannelReportsApprovalUnplugAndReconnectEvenWithFragmentedFrames() {
+        val locked = entry("phone", "5", state = "UNAUTHORIZED")
+        val ready = entry("phone", "5") + entry("wifi", "6", type = "SOCKET")
+        val response = Reply("OKAY" + frame(locked) + frame(ready) + frame("") + frame(entry("phone", "9")))
+        val history = mutableListOf<List<UsbDevice>>()
+        assertThrows(java.io.EOFException::class.java) {
+            runBlocking {
+                AdbHost { response }.watchDevices { list, live ->
+                    assertTrue(live)
+                    history.add(list)
+                }
+            }
+        }
+        assertEquals(listOf(false, true, null, true), history.map { it.singleOrNull()?.ready })
+        assertEquals(9L, history.last().single().transportId)
+        assertTrue(response.closed)
+        assertEquals(frame("host:track-devices-proto-text"), response.output.toString())
+    }
+
+    @Test fun liveListOnlyFallsBackOnAnExplicitRefusalAndClosesThePreviousChannel() {
+        val refused = Reply("FAIL" + frame("unsupported"))
+        val old = Reply("OKAY" + frame("A device usb:1-2 product:p model:Pixel_8 transport_id:44\n"))
+        var calls = 0
+        val changes = mutableListOf<String>()
+        runBlocking {
+            AdbHost { if (calls++ == 0) refused else old }.watchDevices { list, live ->
+                assertTrue(refused.closed)
+                assertFalse(live)
+                changes.add(list.single().serial)
+            }
+        }
+        assertEquals(listOf("A"), changes)
+        assertEquals(2, calls)
+        assertTrue(old.closed)
+        assertEquals(frame("host:devices-l"), old.output.toString())
+    }
+
+    @Test fun badLiveFrameStopsTrackingWithoutPublishingAnEmptyList() {
+        for (badFrame in listOf("0x01", "00", "0008abc")) {
+            val reply = Reply("OKAY" + frame(entry("phone", "41")) + badFrame)
+            var changes = 0
+            assertThrows(IOException::class.java) {
+                runBlocking { AdbHost { reply }.watchDevices { list, _ ->
+                    assertEquals("phone", list.single().serial)
+                    changes++
+                } }
+            }
+            assertEquals(1, changes)
+            assertTrue(reply.closed)
+        }
     }
 
     @Test fun fallbackRequiresUsbPathAndTransportId() {

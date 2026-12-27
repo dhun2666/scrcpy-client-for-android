@@ -1,5 +1,16 @@
 # Changelog
 
+## 3.6.6
+
+### Added
+- Save up to eight SSH connections on this controller. Choose **Save this computer** in the USB picker, then use **Saved computers** to fill in the address, port and username next time. Sign in again for each session.
+- Watch the USB list update when you plug in, unplug or approve a device. ADB servers without live USB details still support **Refresh**.
+
+### Fixed
+- A failed refresh clears stale USB entries. A rejected login takes you back to sign-in, and only a successful empty list reports that no USB devices were found.
+- Tapping the selected sign-in method again keeps the password or key passphrase you just typed.
+- On short screens, the SSH form and its buttons scroll together so that large text leaves room for the fields.
+
 ## 3.6.5
 
 ### USB mirroring over SSH

@@ -1,10 +1,13 @@
 package com.scrcpy.remote.ui
 
 import android.content.Context
+import android.content.SharedPreferences
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -13,6 +16,11 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
@@ -22,6 +30,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.SecureFlagPolicy
 import androidx.core.content.edit
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.scrcpy.remote.R
 import com.scrcpy.remote.adb.EndpointHost
 import com.scrcpy.remote.ssh.*
@@ -52,11 +63,26 @@ private fun Context.readSshKey(uri: Uri): ByteArray {
 }
 
 @Composable
-internal fun SshConnectionDialog(onDismiss: () -> Unit) {
+internal fun SshConnectionDialog(
+    onDismiss: () -> Unit,
+    preferences: SharedPreferences? = null,
+) {
     val context = LocalContext.current
     val app = context.applicationContext
     val scope = rememberCoroutineScope()
-    val prefs = remember { app.getSharedPreferences("ssh_host_keys", Context.MODE_PRIVATE) }
+    val prefs = remember(preferences) {
+        preferences ?: app.getSharedPreferences("ssh_host_keys", Context.MODE_PRIVATE)
+    }
+    var saved by remember(prefs) { mutableStateOf(SavedComputers.decode(prefs.getString(SavedComputers.KEY, null))) }
+    var browseSaved by remember { mutableStateOf(false) }
+    var pendingRemoval by remember { mutableStateOf<SshEndpoint?>(null) }
+    fun saveComputers(entries: List<SshEndpoint>) {
+        prefs.edit {
+            if (entries.isEmpty()) remove(SavedComputers.KEY)
+            else putString(SavedComputers.KEY, SavedComputers.encode(entries))
+        }
+        saved = entries
+    }
     var address by rememberSaveable { mutableStateOf("") }
     var port by rememberSaveable { mutableStateOf("22") }
     var user by rememberSaveable { mutableStateOf("") }
@@ -84,6 +110,8 @@ internal fun SshConnectionDialog(onDismiss: () -> Unit) {
     var devices by remember { mutableStateOf(emptyList<UsbDevice>()) }
     var login by remember { mutableStateOf<SshCredentials?>(null) }
     var busy by remember { mutableStateOf(false) }
+    var live by remember { mutableStateOf(false) }
+    var watching by remember { mutableStateOf<Job?>(null) }
     var error by remember { mutableStateOf<SshProblem?>(null) }
     var confirmForget by remember { mutableStateOf(false) }
     var active by remember { mutableStateOf<SshTunnel?>(null) }
@@ -91,7 +119,25 @@ internal fun SshConnectionDialog(onDismiss: () -> Unit) {
         if (it != null) keyUri = it
     }
 
+    fun selectKeyMode(enabled: Boolean) {
+        if (enabled == keyMode) return
+        keyMode = enabled
+        secret = ""
+        keyUri = null
+        error = null
+    }
+
+    fun stopWatching() {
+        watching?.cancel()
+        watching = null
+        active?.let { tunnel -> Thread({ tunnel.close() }, "ssh-cancel").start() }
+        active = null
+        live = false
+        busy = false
+    }
+
     fun resetLogin() {
+        stopWatching()
         login?.close()
         login = null
         secret = ""
@@ -99,10 +145,19 @@ internal fun SshConnectionDialog(onDismiss: () -> Unit) {
         devices = emptyList()
     }
 
-    DisposableEffect(Unit) {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(lifecycle) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP && (step == SshStep.DEVICES || watching != null)) {
+                resetLogin()
+                step = SshStep.LOGIN
+                error = null
+            }
+        }
+        lifecycle.addObserver(observer)
         onDispose {
+            lifecycle.removeObserver(observer)
             resetLogin()
-            active?.let { tunnel -> Thread({ tunnel.close() }, "ssh-cancel").start() }
         }
     }
 
@@ -140,10 +195,12 @@ internal fun SshConnectionDialog(onDismiss: () -> Unit) {
         val file = keyUri.takeIf { keyMode }
         val existing = login
         if (existing == null && (if (keyMode) file == null else secret.isEmpty())) return
+        stopWatching()
         busy = true
         error = null
         devices = emptyList()
-        scope.launch {
+        // Assign before starting. A cancelled reader can finish after Refresh has started a new one.
+        val job = scope.launch(start = CoroutineStart.LAZY) {
             var pending: SshCredentials? = null
             try {
                 val credentials = existing ?: run {
@@ -157,36 +214,61 @@ internal fun SshConnectionDialog(onDismiss: () -> Unit) {
                 secret = ""
                 val tunnel = SshTunnel(endpoint)
                 active = tunnel
-                devices = withContext(Dispatchers.IO) {
+                withContext(Dispatchers.IO) {
                     tunnel.use {
                         it.authenticate(pin, credentials)
-                        it.adb.devices()
+                        it.adb.watchDevices { snapshot, tracking ->
+                            withContext(Dispatchers.Main.immediate) {
+                                ensureActive()
+                                login = credentials
+                                pending = null
+                                devices = snapshot
+                                live = tracking
+                                busy = false
+                                step = SshStep.DEVICES
+                            }
+                        }
                     }
                 }
-                login = credentials
-                pending = null
-                step = SshStep.DEVICES
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                error = (e as? SshFailure)?.problem ?: SshProblem.ADB
-                if (error == SshProblem.CHANGED) {
-                    resetLogin()
-                    step = SshStep.HOST
+                ensureActive()
+                val problem = (e as? SshFailure)?.problem ?: SshProblem.ADB
+                error = problem
+                live = false
+                devices = emptyList()
+                if (problem == SshProblem.CHANGED || problem == SshProblem.AUTH ||
+                    problem == SshProblem.KEY || problem == SshProblem.EXPIRED) {
+                    login?.close()
+                    login = null
+                    secret = ""
+                    if (problem == SshProblem.CHANGED) {
+                        keyUri = null
+                        step = SshStep.HOST
+                    } else {
+                        step = SshStep.LOGIN
+                    }
                 }
             } finally {
                 pending?.close()
-                active = null
-                busy = false
+                if (watching === coroutineContext.job) {
+                    watching = null
+                    active = null
+                    busy = false
+                    live = false
+                }
             }
         }
+        watching = job
+        job.start()
     }
 
     fun mirror(device: UsbDevice) {
         val endpoint = target ?: return
         val pin = savedPin ?: return
         val credentials = login ?: return
-        if (busy || !device.ready) return
+        if (busy || !device.ready || devices.singleOrNull { it.serial == device.serial } != device) return
         val route = SshRoute(endpoint, pin, credentials.copy(), device)
         val token = SshHandoff.offer(route)
         try {
@@ -198,7 +280,23 @@ internal fun SshConnectionDialog(onDismiss: () -> Unit) {
         }
     }
 
-    if (confirmForget) AlertDialog(
+    pendingRemoval?.let { entry ->
+        SshDialog(
+            onDismissRequest = { pendingRemoval = null },
+            title = { Text(stringResource(R.string.ssh_remove_title)) },
+            text = { Text(stringResource(R.string.ssh_remove_help, entry.user, entry.address)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    saveComputers(saved - entry)
+                    if (saved.isEmpty()) browseSaved = false
+                    pendingRemoval = null
+                }) { Text(stringResource(R.string.ssh_remove)) }
+            },
+            dismissButton = { TextButton(onClick = { pendingRemoval = null }) { Text(stringResource(R.string.cancel)) } },
+        )
+    }
+
+    if (confirmForget) SshDialog(
         onDismissRequest = { confirmForget = false },
         text = { Text(stringResource(R.string.ssh_forget_confirm, target?.address.orEmpty())) },
         confirmButton = {
@@ -212,13 +310,13 @@ internal fun SshConnectionDialog(onDismiss: () -> Unit) {
         dismissButton = { TextButton(onClick = { confirmForget = false }) { Text(stringResource(R.string.cancel)) } },
     )
 
-    AlertDialog(
+    SshDialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
+        scrollKey = step to error,
         title = { Text(stringResource(if (step == SshStep.DEVICES) R.string.ssh_pick else R.string.ssh_title)) },
         text = {
             key(step) {
-                Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                Column(Modifier.fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                     error?.let { Text(stringResource(it.messageId), color = MaterialTheme.colorScheme.error) }
@@ -226,6 +324,29 @@ internal fun SshConnectionDialog(onDismiss: () -> Unit) {
                         style = MaterialTheme.typography.titleSmall)
                     when (step) {
                         SshStep.HOST -> {
+                            if (saved.isNotEmpty()) {
+                                TextButton(enabled = !busy, onClick = { browseSaved = !browseSaved }) {
+                                    Text(stringResource(if (browseSaved) R.string.ssh_hide_saved else R.string.ssh_saved,
+                                        saved.size))
+                                }
+                                if (browseSaved) saved.forEach { entry ->
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        OutlinedButton(onClick = {
+                                            address = entry.host
+                                            port = entry.port.toString()
+                                            user = entry.user
+                                            error = null
+                                            browseSaved = false
+                                        }, enabled = !busy, modifier = Modifier.weight(1f)) {
+                                            Text(entry.user + "@" + entry.address)
+                                        }
+                                        IconButton(enabled = !busy, onClick = { pendingRemoval = entry }) {
+                                            Icon(Icons.Default.Delete,
+                                                stringResource(R.string.ssh_remove_account, entry.user, entry.address))
+                                        }
+                                    }
+                                }
+                            }
                             OutlinedTextField(address, { address = it.trim(); error = null },
                                 label = { Text(stringResource(R.string.ssh_host)) },
                                 placeholder = { Text("mac-mini.local") }, singleLine = true, enabled = !busy,
@@ -259,15 +380,15 @@ internal fun SshConnectionDialog(onDismiss: () -> Unit) {
                             Text(stringResource(R.string.ssh_verified, candidate?.type ?: "SSH"),
                                 style = MaterialTheme.typography.bodySmall)
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                FilterChip(!keyMode, { keyMode = false; secret = ""; keyUri = null },
+                                FilterChip(!keyMode, { selectKeyMode(false) },
                                     label = { Text(stringResource(R.string.ssh_password)) }, enabled = !busy)
-                                FilterChip(keyMode, { keyMode = true; secret = "" },
+                                FilterChip(keyMode, { selectKeyMode(true) },
                                     label = { Text(stringResource(R.string.ssh_private_key)) }, enabled = !busy)
                             }
                             if (keyMode) OutlinedButton({ picker.launch("*/*") }, enabled = !busy) {
                                 Text(stringResource(if (keyUri == null) R.string.ssh_select_key else R.string.ssh_replace_key))
                             }
-                            OutlinedTextField(secret, { secret = it },
+                            OutlinedTextField(secret, { secret = it; error = null },
                                 label = { Text(stringResource(if (keyMode) R.string.ssh_passphrase else R.string.ssh_password)) },
                                 visualTransformation = PasswordVisualTransformation(),
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
@@ -275,7 +396,9 @@ internal fun SshConnectionDialog(onDismiss: () -> Unit) {
                             Text(stringResource(R.string.ssh_ephemeral), style = MaterialTheme.typography.bodySmall)
                         }
                         SshStep.DEVICES -> {
-                            if (!busy && devices.isEmpty()) Text(stringResource(R.string.ssh_no_devices))
+                            if (live) Text(stringResource(R.string.ssh_tracking),
+                                color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall)
+                            if (!busy && error == null && devices.isEmpty()) Text(stringResource(R.string.ssh_no_devices))
                             for (device in devices) {
                                 val duplicate = devices.count { it.serial == device.serial } > 1
                                 OutlinedButton(onClick = { mirror(device) }, enabled = !busy && device.ready && !duplicate,
@@ -288,6 +411,20 @@ internal fun SshConnectionDialog(onDismiss: () -> Unit) {
                                 if (duplicate) Text(stringResource(R.string.ssh_duplicate))
                                 else if (!device.ready) Text(if (device.state in listOf("UNAUTHORIZED", "AUTHORIZING"))
                                     stringResource(R.string.ssh_unauthorized) else stringResource(R.string.ssh_not_ready, device.state))
+                            }
+                            target?.let { endpoint ->
+                                val known = saved.any { SavedComputers.matches(it, endpoint) }
+                                when {
+                                    known -> Text(stringResource(R.string.ssh_saved_status),
+                                        style = MaterialTheme.typography.bodySmall)
+                                    saved.size >= SavedComputers.LIMIT -> Text(stringResource(R.string.ssh_saved_limit))
+                                    else -> {
+                                        TextButton(enabled = !busy, onClick = { saveComputers(listOf(endpoint) + saved) }) {
+                                            Text(stringResource(R.string.ssh_save))
+                                        }
+                                        Text(stringResource(R.string.ssh_save_help), style = MaterialTheme.typography.bodySmall)
+                                    }
+                                }
                             }
                         }
                     }
@@ -324,4 +461,52 @@ internal fun SshConnectionDialog(onDismiss: () -> Unit) {
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
     )
+}
+
+/** On short displays the title and actions must scroll too, especially with a large font or IME. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SshDialog(
+    onDismissRequest: () -> Unit,
+    title: @Composable (() -> Unit)? = null,
+    scrollKey: Any? = null,
+    text: @Composable () -> Unit,
+    confirmButton: @Composable () -> Unit,
+    dismissButton: @Composable () -> Unit,
+) {
+    Dialog(
+        onDismissRequest = onDismissRequest,
+        properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn, usePlatformDefaultWidth = false),
+    ) {
+        Surface(
+            modifier = Modifier.padding(12.dp).widthIn(max = 440.dp).fillMaxWidth(),
+            shape = MaterialTheme.shapes.extraLarge,
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        ) {
+            BoxWithConstraints {
+                val compact = maxHeight < (300 * LocalDensity.current.fontScale).dp
+                val scroll = key(scrollKey) { rememberScrollState() }
+                val outer = if (compact) Modifier.verticalScroll(scroll) else Modifier
+                Column(outer.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    title?.let {
+                        Box(Modifier.semantics { heading() }) {
+                            ProvideTextStyle(MaterialTheme.typography.headlineSmall, it)
+                        }
+                    }
+                    val body = if (compact) Modifier else Modifier.weight(1f, fill = false).verticalScroll(scroll)
+                    Box(body.fillMaxWidth()) {
+                        ProvideTextStyle(MaterialTheme.typography.bodyMedium, text)
+                    }
+                    FlowRow(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        dismissButton()
+                        confirmButton()
+                    }
+                }
+            }
+        }
+    }
 }
