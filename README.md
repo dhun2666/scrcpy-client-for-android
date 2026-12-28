@@ -6,7 +6,7 @@ Mirror and control one Android device from another over Wi-Fi or through a compu
 
 Install this universal APK (version code 93) on the **controller** running Android 8.0 or later. This optimized sideload build uses the same development key as the public 3.6.2 APK and the 3.6.4 SSH preview. Install it over either version to keep your saved devices and settings.
 
-**[3.6.6 preview](CHANGELOG.md#366)** · Build this branch (build 94) to try the new picker. The download above is 3.6.5. [Save an SSH computer and see USB devices appear as you connect or approve them](#mirror-a-usb-device-through-a-mac-mini-over-ssh).
+**[3.6.7 preview](CHANGELOG.md#367)** · Build this branch (build 95) to [paste SSH addresses, reuse saved computers and search the live USB list](#mirror-a-usb-device-through-a-mac-mini-over-ssh). The download above is 3.6.5.
 
 [Connect a device](#connecting-to-a-device) · [Choose a preset](#choosing-a-preset) · [Troubleshoot](#troubleshooting) · [Documentation](#documentation) · [License](LICENSE)
 
@@ -79,9 +79,11 @@ Use this when the Android device stays plugged into a computer. The controller n
 4. Compare the full SHA-256 fingerprint with the corresponding host public key on the Mac. For Ed25519, run `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`. For ECDSA or RSA, use the matching `ssh_host_ecdsa_key.pub` or `ssh_host_rsa_key.pub` file. Tap **Trust this key** only if the fingerprints match.
 5. Enter your account password or choose an SSH private key and its passphrase. Tap **Find USB devices** and select the model and serial to mirror. If the device is awaiting approval, unlock it and approve USB debugging. Tap **Refresh** on 3.6.5 or when using an older ADB server.
 
-**In the 3.6.6 preview**, the **Live USB list** updates automatically as devices connect, disconnect or receive approval.
+**In the 3.6.7 preview**, the address field starts empty. Paste `user@host:2222`, `host:2222` or `ssh://user@[2001:db8::1]:2222` and tap **Fill SSH details**. Review the fields, then tap **Check host key**. Omitted usernames and ports keep their current values. Enter passwords only on the sign-in screen. **Clear form** resets the address, username and port without deleting saved computers or trusted keys.
 
-To reuse an SSH connection in 3.6.6, tap **Save this computer** in the USB picker. You can save up to eight address, port and username combinations. Next time, open **Connect via SSH → Saved computers**, select an entry, check the host key and sign in. To remove an entry, tap its trash icon and confirm. Saved computers stay on this controller and are excluded from device profile exports.
+The **Live USB list** updates as devices connect, disconnect or receive approval. When several devices are connected, search by model or serial. The search stays active through refreshes. Devices sharing a serial remain unavailable until only one is connected.
+
+To reuse an SSH connection in the preview, tap **Save this computer** in the USB picker. You can save up to eight address, port and username combinations. Next time, open **Connect via SSH → Saved computers**, select an entry, check the host key and sign in. To remove an entry, tap its trash icon and confirm. Saved computers stay on this controller and are excluded from device profile exports.
 
 The live picker closes its connection when you dismiss it or move the app to the background. If you return to the sign-in screen, enter your credentials again.
 

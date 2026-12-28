@@ -35,10 +35,10 @@ internal class SshFailure(val problem: SshProblem) : IOException(problem.name)
 @Serializable
 internal data class SshEndpoint(val host: String, val port: Int, val user: String) {
     val address get() = EndpointHost.label(host, port)
-    val pinKey get() = "${EndpointHost.normalize(host)}:$port"
+    val pinKey get() = requireNotNull(sshPinKey(host, port))
     init {
         require(EndpointHost.normalize(host) != null && port in 1..65535)
-        require(user.length in 1..128 && user.none { it.isISOControl() || it.isWhitespace() })
+        require(validSshUser(user))
     }
 }
 
