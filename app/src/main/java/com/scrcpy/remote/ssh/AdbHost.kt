@@ -19,6 +19,9 @@ internal data class UsbDevice(
 ) {
     val ready get() = state == "DEVICE"
     val label get() = model.replace('_', ' ').ifBlank { serial }
+
+    fun matchesSearch(term: String) = serial.contains(term, ignoreCase = true) ||
+        model.contains(term, ignoreCase = true) || label.contains(term, ignoreCase = true)
 }
 
 /** ADB host protocol. Every SSH direct-tcpip channel is one fresh connection to the Mac's adb server. */

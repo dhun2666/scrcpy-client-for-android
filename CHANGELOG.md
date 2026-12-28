@@ -1,5 +1,17 @@
 # Changelog
 
+## 3.6.7
+
+### Fixed
+- Focusing the empty SSH address field no longer shows a Mac mini hostname.
+- Invalid SSH ports stay visible for correction. The app no longer drops characters or turns a six-digit port into a different, valid port.
+- The trusted fingerprint remains visible when you edit or clear the username for the same host and port.
+
+### Added
+- Paste an SSH address and tap **Fill SSH details** to review the host, port and username before connecting. IPv6 addresses with a port use brackets.
+- Tap **Clear form** to start over with port 22 and keep saved computers and fingerprints.
+- Search the live USB list by model or serial. Filtering keeps duplicate serials and unauthorized devices disabled.
+
 ## 3.6.6
 
 ### Added

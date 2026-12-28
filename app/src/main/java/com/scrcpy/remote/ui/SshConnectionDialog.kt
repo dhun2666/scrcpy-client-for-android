@@ -7,17 +7,21 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.window.Dialog
@@ -83,22 +87,28 @@ internal fun SshConnectionDialog(
         }
         saved = entries
     }
-    var address by rememberSaveable { mutableStateOf("") }
+    // Don't persist incomplete or rejected SSH URIs in the activity state.
+    val addressSaver = remember {
+        Saver<String, String>(save = { value -> value.takeIf { SshAddress.parse(it) != null } }, restore = { it })
+    }
+    var address by rememberSaveable(stateSaver = addressSaver) { mutableStateOf("") }
+    var rejectedCredentials by remember { mutableStateOf(false) }
     var port by rememberSaveable { mutableStateOf("22") }
     var user by rememberSaveable { mutableStateOf("") }
     // No secret, key URI, trust challenge or authenticated state goes into saved instance state.
     var step by remember { mutableStateOf(SshStep.HOST) }
-    val target = remember(address, port, user) {
-        runCatching {
-            requireNotNull(EndpointHost.normalize(address))
-            val raw = address.trim()
-            val host = if (raw.startsWith('[')) raw.removeSurrounding("[", "]").replaceFirst("%25", "%") else raw
-            SshEndpoint(host, port.toInt(), user.trim())
-        }.getOrNull()
+    val parsed = remember(address) { SshAddress.parse(address) }
+    val details = parsed?.takeIf { it.hasDetails || address.startsWith("ssh://", ignoreCase = true) }
+    val host = parsed?.host.takeIf { details == null }
+    val portNumber = sshPort(port)
+    val target = remember(host, portNumber, user) {
+        if (host != null && portNumber != null && validSshUser(user)) SshEndpoint(host, portNumber, user)
+        else null
     }
-    val pinKey = remember(target) {
-        target?.let {
-            val digest = MessageDigest.getInstance("SHA-256").digest(it.pinKey.toByteArray())
+    // Trust belongs to the host and port, independently of the account used to sign in.
+    val pinKey = remember(host, portNumber) {
+        if (host == null || portNumber == null) null else sshPinKey(host, portNumber)?.let {
+            val digest = MessageDigest.getInstance("SHA-256").digest(it.toByteArray())
             java.util.Base64.getEncoder().encodeToString(digest)
         }
     }
@@ -117,6 +127,15 @@ internal fun SshConnectionDialog(
     var active by remember { mutableStateOf<SshTunnel?>(null) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) {
         if (it != null) keyUri = it
+    }
+
+    fun fillForm(newHost: String, newPort: String, newUser: String) {
+        address = newHost
+        port = newPort
+        user = newUser
+        error = null
+        rejectedCredentials = false
+        browseSaved = false
     }
 
     fun selectKeyMode(enabled: Boolean) {
@@ -298,7 +317,8 @@ internal fun SshConnectionDialog(
 
     if (confirmForget) SshDialog(
         onDismissRequest = { confirmForget = false },
-        text = { Text(stringResource(R.string.ssh_forget_confirm, target?.address.orEmpty())) },
+        text = { Text(stringResource(R.string.ssh_forget_confirm,
+            EndpointHost.label(requireNotNull(host), requireNotNull(portNumber)))) },
         confirmButton = {
             TextButton(onClick = {
                 prefs.edit { remove(requireNotNull(pinKey)) }
@@ -332,11 +352,7 @@ internal fun SshConnectionDialog(
                                 if (browseSaved) saved.forEach { entry ->
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         OutlinedButton(onClick = {
-                                            address = entry.host
-                                            port = entry.port.toString()
-                                            user = entry.user
-                                            error = null
-                                            browseSaved = false
+                                            fillForm(entry.host, entry.port.toString(), entry.user)
                                         }, enabled = !busy, modifier = Modifier.weight(1f)) {
                                             Text(entry.user + "@" + entry.address)
                                         }
@@ -347,20 +363,41 @@ internal fun SshConnectionDialog(
                                     }
                                 }
                             }
-                            OutlinedTextField(address, { address = it.trim(); error = null },
-                                label = { Text(stringResource(R.string.ssh_host)) },
-                                placeholder = { Text("mac-mini.local") }, singleLine = true, enabled = !busy,
-                                isError = address.isNotBlank() && EndpointHost.normalize(address) == null,
+                            val invalidAddress = rejectedCredentials || (address.isNotEmpty() && parsed == null)
+                            OutlinedTextField(address, {
+                                rejectedCredentials = SshAddress.containsCredentials(it)
+                                address = if (rejectedCredentials) "" else it
+                                error = null
+                            }, label = { Text(stringResource(R.string.ssh_host)) },
+                                singleLine = true, enabled = !busy, isError = invalidAddress,
+                                supportingText = when {
+                                    invalidAddress -> { { Text(stringResource(R.string.ssh_address_error)) } }
+                                    address.isEmpty() -> { { Text(stringResource(R.string.ssh_address_help)) } }
+                                    else -> null
+                                },
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-                                modifier = Modifier.fillMaxWidth())
-                            OutlinedTextField(port, { port = asciiDigitsOnly(it, 5); error = null },
+                                modifier = Modifier.fillMaxWidth().testTag("ssh-address"))
+                            OutlinedTextField(port, { port = it; error = null },
                                 label = { Text(stringResource(R.string.ssh_port)) },
-                                singleLine = true, enabled = !busy, isError = port.toIntOrNull() !in 1..65535,
+                                singleLine = true, enabled = !busy, isError = portNumber == null,
+                                supportingText = if (portNumber == null) {
+                                    { Text(stringResource(R.string.ssh_port_error)) }
+                                } else null,
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                modifier = Modifier.fillMaxWidth())
-                            OutlinedTextField(user, { user = it.trim(); error = null },
+                                modifier = Modifier.fillMaxWidth().testTag("ssh-port"))
+                            val invalidUser = user.isNotEmpty() && !validSshUser(user)
+                            OutlinedTextField(user, { user = it; error = null },
                                 label = { Text(stringResource(R.string.ssh_user)) },
-                                singleLine = true, enabled = !busy, modifier = Modifier.fillMaxWidth())
+                                singleLine = true, enabled = !busy, isError = invalidUser,
+                                supportingText = if (invalidUser) {
+                                    { Text(stringResource(R.string.ssh_user_error)) }
+                                } else null,
+                                modifier = Modifier.fillMaxWidth().testTag("ssh-user"))
+                            if (address.isNotEmpty() || port != "22" || user.isNotEmpty() || rejectedCredentials) {
+                                TextButton(enabled = !busy, onClick = { fillForm("", "22", "") }) {
+                                    Text(stringResource(R.string.ssh_clear))
+                                }
+                            }
                             if (savedPin != null) {
                                 SelectionContainer { Text(savedPin.orEmpty(), style = MaterialTheme.typography.bodySmall) }
                                 TextButton(enabled = !busy, onClick = { confirmForget = true }) {
@@ -398,20 +435,7 @@ internal fun SshConnectionDialog(
                         SshStep.DEVICES -> {
                             if (live) Text(stringResource(R.string.ssh_tracking),
                                 color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall)
-                            if (!busy && error == null && devices.isEmpty()) Text(stringResource(R.string.ssh_no_devices))
-                            for (device in devices) {
-                                val duplicate = devices.count { it.serial == device.serial } > 1
-                                OutlinedButton(onClick = { mirror(device) }, enabled = !busy && device.ready && !duplicate,
-                                    modifier = Modifier.fillMaxWidth()) {
-                                    Column(Modifier.fillMaxWidth()) {
-                                        Text(device.label)
-                                        if (device.serial != device.label) Text(device.serial, style = MaterialTheme.typography.bodySmall)
-                                    }
-                                }
-                                if (duplicate) Text(stringResource(R.string.ssh_duplicate))
-                                else if (!device.ready) Text(if (device.state in listOf("UNAUTHORIZED", "AUTHORIZING"))
-                                    stringResource(R.string.ssh_unauthorized) else stringResource(R.string.ssh_not_ready, device.state))
-                            }
+                            SshDeviceList(devices, busy, error == null, ::mirror)
                             target?.let { endpoint ->
                                 val known = saved.any { SavedComputers.matches(it, endpoint) }
                                 when {
@@ -437,11 +461,13 @@ internal fun SshConnectionDialog(
             }
         },
         confirmButton = {
-            val enabled = !busy && target != null &&
+            val enabled = !busy && (target != null || (step == SshStep.HOST && details != null)) &&
                 (step != SshStep.LOGIN || if (keyMode) keyUri != null else secret.isNotEmpty())
             Button(enabled = enabled, onClick = {
                 when (step) {
-                    SshStep.HOST -> checkHost()
+                    SshStep.HOST -> if (details != null) {
+                        fillForm(details.host, details.port?.toString() ?: port, details.user ?: user)
+                    } else checkHost()
                     SshStep.VERIFY -> {
                         val fingerprint = requireNotNull(candidate).fingerprint
                         prefs.edit { putString(requireNotNull(pinKey), fingerprint) }
@@ -452,7 +478,7 @@ internal fun SshConnectionDialog(
                 }
             }) {
                 Text(stringResource(when (step) {
-                    SshStep.HOST -> R.string.ssh_check
+                    SshStep.HOST -> if (details != null) R.string.ssh_fill else R.string.ssh_check
                     SshStep.VERIFY -> R.string.ssh_trust
                     SshStep.LOGIN -> R.string.ssh_find
                     SshStep.DEVICES -> R.string.ssh_refresh
@@ -461,6 +487,52 @@ internal fun SshConnectionDialog(
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
     )
+}
+
+@Composable
+internal fun SshDeviceList(
+    devices: List<UsbDevice>,
+    busy: Boolean,
+    showEmpty: Boolean,
+    mirror: (UsbDevice) -> Unit,
+) {
+    // Keep the filter through live snapshots and manual refresh, but forget it on sign-out.
+    var query by remember { mutableStateOf("") }
+    if (devices.size > 1 || query.isNotEmpty()) {
+        OutlinedTextField(query, { query = it },
+            label = { Text(stringResource(R.string.ssh_search_usb)) },
+            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+            trailingIcon = if (query.isNotEmpty()) {
+                {
+                    IconButton(onClick = { query = "" }) {
+                        Icon(Icons.Default.Close, stringResource(R.string.device_list_clear_search))
+                    }
+                }
+            } else null,
+            singleLine = true, modifier = Modifier.fillMaxWidth().testTag("ssh-search"))
+    }
+    // A filter must never make an ambiguous serial safe to select.
+    val counts = remember(devices) { devices.groupingBy { it.serial }.eachCount() }
+    val matches = remember(devices, query) {
+        val term = query.trim()
+        devices.filter { it.matchesSearch(term) }
+    }
+    if (!busy && showEmpty && matches.isEmpty()) {
+        Text(stringResource(if (devices.isEmpty()) R.string.ssh_no_devices else R.string.ssh_search_empty))
+    }
+    for (device in matches) {
+        val duplicate = counts.getValue(device.serial) > 1
+        OutlinedButton(onClick = { mirror(device) }, enabled = !busy && device.ready && !duplicate,
+            modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.fillMaxWidth()) {
+                Text(device.label)
+                if (device.serial != device.label) Text(device.serial, style = MaterialTheme.typography.bodySmall)
+            }
+        }
+        if (duplicate) Text(stringResource(R.string.ssh_duplicate))
+        else if (!device.ready) Text(if (device.state in listOf("UNAUTHORIZED", "AUTHORIZING"))
+            stringResource(R.string.ssh_unauthorized) else stringResource(R.string.ssh_not_ready, device.state))
+    }
 }
 
 /** On short displays the title and actions must scroll too, especially with a large font or IME. */
