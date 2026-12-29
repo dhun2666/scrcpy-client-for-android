@@ -6,7 +6,7 @@ Mirror and control one Android device from another over Wi-Fi or through a compu
 
 Install this universal APK (version code 93) on the **controller** running Android 8.0 or later. This optimized sideload build uses the same development key as the public 3.6.2 APK and the 3.6.4 SSH preview. Install it over either version to keep your saved devices and settings.
 
-**[3.6.8 preview](CHANGELOG.md#368)** · Build this branch (build 96) to [use a gamepad](#use-a-gamepad), paste a Wireless debugging address and port together, or [search the live USB list over SSH](#mirror-a-usb-device-through-a-mac-mini-over-ssh). The download above is 3.6.5.
+**[3.6.9 preview](CHANGELOG.md#369)** · Build this branch (build 97) to [name saved SSH computers and filter for ready USB devices](#mirror-a-usb-device-through-a-mac-mini-over-ssh), [use a gamepad](#use-a-gamepad) or paste a Wireless debugging address and port together. The download above is 3.6.5.
 
 [Connect a device](#connecting-to-a-device) · [Choose a preset](#choosing-a-preset) · [Troubleshoot](#troubleshooting) · [Documentation](#documentation) · [License](LICENSE)
 
@@ -79,11 +79,13 @@ Use this when the Android device stays plugged into a computer. The controller n
 4. Compare the full SHA-256 fingerprint with the corresponding host public key on the Mac. For Ed25519, run `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`. For ECDSA or RSA, use the matching `ssh_host_ecdsa_key.pub` or `ssh_host_rsa_key.pub` file. Tap **Trust this key** only if the fingerprints match.
 5. Enter your account password or choose an SSH private key and its passphrase. Tap **Find USB devices** and select the model and serial to mirror. If the device is awaiting approval, unlock it and approve USB debugging. Tap **Refresh** on 3.6.5 or when using an older ADB server.
 
-**In the 3.6.8 preview**, the address field starts empty. Paste `user@host:2222`, `host:2222` or `ssh://user@[2001:db8::1]:2222` and tap **Fill SSH details**. Review the fields, then tap **Check host key**. Omitted usernames and ports keep their current values. Enter passwords only on the sign-in screen. **Clear form** resets the address, username and port without deleting saved computers or trusted keys.
+**In the 3.6.9 preview**, the address field starts empty. Paste `user@host:2222`, `host:2222` or `ssh://user@[2001:db8::1]:2222` and tap **Fill SSH details**. Review the fields, then tap **Check host key**. Omitted usernames and ports keep their current values. Enter passwords only on the sign-in screen. **Clear form** resets the address, username and port without deleting saved computers or trusted keys.
 
-The **Live USB list** updates as devices connect, disconnect or receive approval. When several devices are connected, search by model or serial. The search stays active through refreshes. Devices sharing a serial remain unavailable until only one is connected.
+The **Live USB list** updates as devices connect, disconnect or receive approval. When several devices are connected, search by model or serial. Choose **Ready only** to show devices you can mirror. The number counts ready devices matching your search. Both filters stay active through refreshes and cable changes. Turn the filter off to see which devices need approval. Devices sharing a serial remain unavailable until only one is connected.
 
 To reuse an SSH connection in the preview, tap **Save this computer** in the USB picker. You can save up to eight address, port and username combinations. Next time, open **Connect via SSH → Saved computers**, select an entry, check the host key and sign in. To remove an entry, tap its trash icon and confirm. Saved computers stay on this controller and are excluded from device profile exports.
+
+Tap the pencil beside a saved account to give it a nickname, such as **Studio Mac**. Save a blank nickname to remove it. With multiple accounts, search by nickname, host, port or username. The actual account and address stay visible, and changing a nickname leaves the trusted host key untouched.
 
 The live picker closes its connection when you dismiss it or move the app to the background. If you return to the sign-in screen, enter your credentials again.
 
@@ -102,11 +104,11 @@ On reconnect, the app looks for the same USB serial and stops if that choice is 
 
 If you turn Wireless debugging off and on, the connection port can change. The app tries to rediscover it over mDNS for saved ports other than `5555`. If discovery fails, update the port in the saved device to match the target’s **Wireless debugging** screen.
 
-**In the 3.6.8 preview**, you can paste the target’s address and port together in the **IP address** field in either form. Tap **Fill address and port**, review both values, then tap **Pair** or **Save**. For IPv6, put brackets around the address, as in `[2001:db8::1]:43123`.
+**In the 3.6.9 preview**, you can paste the target’s address and port together in the **IP address** field in either form. Tap **Fill address and port**, review both values, then tap **Pair** or **Save**. For IPv6, put brackets around the address, as in `[2001:db8::1]:43123`.
 
 ### Use a gamepad
 
-In the 3.6.8 preview, connect a gamepad to the phone or tablet running this app. Start screen mirroring over Wi-Fi or SSH, open **More controls → Input → Gamepad**, and choose a mode for this session.
+In the 3.6.9 preview, connect a gamepad to the phone or tablet running this app. Start screen mirroring over Wi-Fi or SSH, open **More controls → Input → Gamepad**, and choose a mode for this session.
 
 | Mode | What reaches the mirrored device |
 |---|---|

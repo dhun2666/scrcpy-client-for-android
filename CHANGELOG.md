@@ -1,5 +1,16 @@
 # Changelog
 
+## 3.6.9
+
+### Added
+- Give saved SSH computers local nicknames. Search multiple entries by nickname, host, username or port.
+- In the live USB picker, use **Ready only** to see how many matching devices can connect. The filter follows approvals, disconnections and refreshes.
+
+### Fixed
+- A damaged entry in a readable saved-computer list no longer hides the other accounts.
+- USB model names containing spaces now appear in the picker and match searches.
+- A tap in progress is cancelled if its USB device disappears or its transport changes. Filtering never makes duplicate serials selectable.
+
 ## 3.6.8
 
 ### Added

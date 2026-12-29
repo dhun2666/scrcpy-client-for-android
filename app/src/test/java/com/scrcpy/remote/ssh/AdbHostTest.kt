@@ -46,6 +46,14 @@ class AdbHostTest {
         assertEquals(listOf(true, false, false), devices.map { it.ready })
     }
 
+    @Test fun aModelWithSpacesIsVisibleAndSearchableInTheLivePicker() {
+        val text = entry("ABC", "5").replace("Test_Phone", "Pixel 9 Pro")
+        val phone = AdbHost.parseDevices(text).single()
+        assertEquals("Pixel 9 Pro", phone.label)
+        assertTrue(phone.matchesSearch("9 pro"))
+        assertEquals("ABC", AdbHost.parseDevices(text.replace("Pixel 9 Pro", "bad/model")).single().label)
+    }
+
     @Test fun oneLiveChannelReportsApprovalUnplugAndReconnectEvenWithFragmentedFrames() {
         val locked = entry("phone", "5", state = "UNAUTHORIZED")
         val ready = entry("phone", "5") + entry("wifi", "6", type = "SOCKET")

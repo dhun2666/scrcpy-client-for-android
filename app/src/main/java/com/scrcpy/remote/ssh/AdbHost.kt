@@ -116,11 +116,11 @@ internal class AdbHost(private val open: () -> SyncChannel) {
         // ADB's proto/adb_host.proto, printed by protobuf TextFormat. Match whole fields only.
         private val block = Regex("""(?ms)^device \{\r?\n(.*?)^\}""")
         private val token = Regex("""[A-Za-z0-9_.:+-]{1,256}""")
-        private val modelName = Regex("""[A-Za-z0-9_.+()-]{1,160}""")
+        private val modelName = Regex("""[A-Za-z0-9_.+() -]{1,160}""")
         private fun device(serial: String, model: String, state: String, id: String): UsbDevice? {
             val number = id.toLongOrNull()?.takeIf { it > 0 } ?: return null
             if (!token.matches(serial)) return null
-            return UsbDevice(serial, model.takeIf(modelName::matches).orEmpty(), state, number)
+            return UsbDevice(serial, model.takeIf(modelName::matches)?.trim().orEmpty(), state, number)
         }
 
         internal fun parseDevices(text: String): List<UsbDevice> = block.findAll(text).mapNotNull { entry ->

@@ -17,6 +17,8 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.text.AnnotatedString
 import androidx.core.content.edit
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -45,10 +47,10 @@ class SshConnectionDialogTest {
         MessageDigest.getInstance("SHA-256").digest(endpoint.pinKey.toByteArray()))
     private val pin = "SHA256:TestHostKey"
 
-    private fun show(browse: Boolean = true) {
+    private fun show(browse: Boolean = true, entries: List<SshEndpoint> = listOf(endpoint)) {
         prefs.edit {
             clear()
-            putString(SavedComputers.KEY, SavedComputers.encode(listOf(endpoint)))
+            putString(SavedComputers.KEY, SavedComputers.encode(entries))
             putString(pinKey, pin)
         }
         compose.runOnUiThread {
@@ -56,7 +58,7 @@ class SshConnectionDialogTest {
                 ScrcpyRemoteTheme { SshConnectionDialog(onDismiss = {}, preferences = prefs) }
             }
         }
-        if (browse) compose.onNodeWithText(app.getString(R.string.ssh_saved, 1)).performClick()
+        if (browse) compose.onNodeWithText(app.getString(R.string.ssh_saved, entries.size)).performClick()
     }
 
     @After fun clear() = prefs.edit { clear() }
@@ -140,6 +142,74 @@ class SshConnectionDialogTest {
         compose.onNodeWithContentDescription(app.getString(R.string.device_list_clear_search)).performClick()
         pixel.performClick()
         compose.runOnIdle { assertEquals(first, selected) }
+    }
+
+    @Test fun nicknameSearchAndRemovalPreserveTheActualEndpointAndTrust() {
+        val second = endpoint.copy(user = "guest")
+        show(entries = listOf(endpoint, second))
+        val rename = compose.onNodeWithContentDescription(
+            app.getString(R.string.ssh_rename_account, endpoint.user, endpoint.address))
+        rename.performScrollTo().performClick()
+        val nickname = compose.onNodeWithTag("ssh-nickname")
+        val save = compose.onNodeWithText(app.getString(R.string.save))
+        nickname.performTextReplacement("a".repeat(49))
+        save.assertIsNotEnabled()
+        nickname.performTextReplacement("  Office Mac  ")
+        save.assertIsEnabled().performClick()
+        val search = compose.onNodeWithTag("ssh-saved-search")
+        search.performTextReplacement("office")
+        compose.onNodeWithText("Office Mac").assertExists()
+        compose.onNodeWithText(label).assertExists()
+        compose.onNodeWithText("guest@" + endpoint.address).assertDoesNotExist()
+        assertEquals(listOf(endpoint.copy(nickname = "Office Mac"), second),
+            SavedComputers.decode(prefs.getString(SavedComputers.KEY, null)))
+        rename.performScrollTo().performClick()
+        nickname.performTextReplacement("")
+        save.performClick()
+        compose.onNodeWithText(app.getString(R.string.ssh_no_saved_match)).assertExists()
+        search.performTextReplacement("owner")
+        compose.onNodeWithText(label).performScrollTo().performClick()
+        field("ssh-user", endpoint.user)
+        field("ssh-address", endpoint.host)
+        field("ssh-port", "2222")
+        compose.onNodeWithText(pin).assertExists()
+        assertEquals(listOf(endpoint, second), SavedComputers.decode(prefs.getString(SavedComputers.KEY, null)))
+    }
+
+    @Test fun readyFilterSurvivesUnplugAndNeverOffersAnAmbiguousSerial() {
+        val phone = UsbDevice("123", "Pixel 9 Pro", "DEVICE", 1)
+        val copy = phone.copy(model = "Tablet", transportId = 2, state = "OFFLINE")
+        val snapshot = mutableStateOf(listOf(phone, copy))
+        var selected: UsbDevice? = null
+        compose.runOnUiThread {
+            compose.activity.setContent {
+                ScrcpyRemoteTheme {
+                    Column { SshDeviceList(snapshot.value, false, true) { selected = it } }
+                }
+            }
+        }
+        compose.onNodeWithTag("ssh-search").performTextReplacement("pixel")
+        compose.onNodeWithText(app.getString(R.string.ssh_ready_only, 0)).performClick()
+        val chip = compose.onNodeWithTag("ssh-ready-only")
+        val pixel = compose.onNodeWithText(phone.label)
+        pixel.assertDoesNotExist()
+        compose.onNodeWithText(app.getString(R.string.ssh_none_ready)).assertExists()
+        compose.runOnIdle { snapshot.value = emptyList() }
+        chip.assertIsSelected()
+        compose.onNodeWithText(app.getString(R.string.ssh_no_devices)).assertExists()
+        compose.runOnIdle { snapshot.value = listOf(phone.copy(state = "UNAUTHORIZED")) }
+        pixel.assertDoesNotExist()
+        compose.runOnIdle { snapshot.value = listOf(phone) }
+        chip.assertIsSelected()
+        compose.onNodeWithText(app.getString(R.string.ssh_ready_only, 1)).assertExists()
+        // A different device occupies the same row between finger down and up.
+        pixel.performTouchInput { down(center) }
+        val replacement = phone.copy(serial = "456", transportId = 7)
+        compose.runOnIdle { snapshot.value = listOf(replacement) }
+        pixel.performTouchInput { up() }
+        compose.runOnIdle { assertEquals(null, selected) }
+        pixel.performClick()
+        compose.runOnIdle { assertEquals(replacement, selected) }
     }
 
     @Test fun chooseFillsFieldsButStillRequiresAHostCheck() {

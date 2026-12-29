@@ -11,6 +11,15 @@
     <string name="ssh_clear">Clear form</string>
     <string name="ssh_port_error">Enter a port from 1 to 65535 using up to five digits.</string>
     <string name="ssh_user_error">Use up to 128 characters without spaces.</string>
+    <string name="ssh_search_saved">Search by nickname, host, port or user</string>
+    <string name="ssh_no_saved_match">No saved computers match this search.</string>
+    <string name="ssh_nickname_title">Computer nickname</string>
+    <string name="ssh_rename_account">Rename %1$s@%2$s</string>
+    <string name="ssh_nickname_label">Nickname (optional)</string>
+    <string name="ssh_nickname_hint">Leave blank to remove the nickname. Nicknames stay on this controller.</string>
+    <string name="ssh_nickname_error">Use a single line of plain text. Character limit is %1$d.</string>
+    <string name="ssh_ready_only">Ready only (%1$d)</string>
+    <string name="ssh_none_ready">No matching devices are ready. Turn off Ready only to check their status.</string>
     <string name="ssh_search_usb">Search by model or serial</string>
     <string name="ssh_search_empty">No matching USB devices. Try another model or serial.</string>
     <string name="ssh_user">SSH username</string>
