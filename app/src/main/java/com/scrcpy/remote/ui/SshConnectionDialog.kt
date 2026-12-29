@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
@@ -80,6 +81,7 @@ internal fun SshConnectionDialog(
     }
     var saved by remember(prefs) { mutableStateOf(SavedComputers.decode(prefs.getString(SavedComputers.KEY, null))) }
     var browseSaved by remember { mutableStateOf(false) }
+    var renaming by remember { mutableStateOf<SshEndpoint?>(null) }
     var pendingRemoval by remember { mutableStateOf<SshEndpoint?>(null) }
     fun saveComputers(entries: List<SshEndpoint>) {
         prefs.edit {
@@ -300,6 +302,35 @@ internal fun SshConnectionDialog(
         }
     }
 
+    renaming?.let { entry ->
+        var nickname by remember(entry) { mutableStateOf(entry.nickname) }
+        val valid = SavedComputers.validNickname(nickname)
+        SshDialog(
+            onDismissRequest = { renaming = null },
+            title = { Text(stringResource(R.string.ssh_nickname_title)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(entry.user + "@" + entry.address)
+                    OutlinedTextField(nickname, { nickname = it },
+                        label = { Text(stringResource(R.string.ssh_nickname_label)) },
+                        supportingText = {
+                            Text(if (valid) stringResource(R.string.ssh_nickname_hint)
+                                else stringResource(R.string.ssh_nickname_error, SavedComputers.MAX_NICKNAME))
+                        },
+                        isError = !valid, singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("ssh-nickname"))
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = valid, onClick = {
+                    saveComputers(saved.map { if (it == entry) it.copy(nickname = nickname.trim()) else it })
+                    renaming = null
+                }) { Text(stringResource(R.string.save)) }
+            },
+            dismissButton = { TextButton(onClick = { renaming = null }) { Text(stringResource(R.string.cancel)) } },
+        )
+    }
+
     pendingRemoval?.let { entry ->
         SshDialog(
             onDismissRequest = { pendingRemoval = null },
@@ -350,16 +381,33 @@ internal fun SshConnectionDialog(
                                     Text(stringResource(if (browseSaved) R.string.ssh_hide_saved else R.string.ssh_saved,
                                         saved.size))
                                 }
-                                if (browseSaved) saved.forEach { entry ->
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        OutlinedButton(onClick = {
-                                            fillForm(entry.host, entry.port.toString(), entry.user)
-                                        }, enabled = !busy, modifier = Modifier.weight(1f)) {
-                                            Text(entry.user + "@" + entry.address)
-                                        }
-                                        IconButton(enabled = !busy, onClick = { pendingRemoval = entry }) {
-                                            Icon(Icons.Default.Delete,
-                                                stringResource(R.string.ssh_remove_account, entry.user, entry.address))
+                                if (browseSaved) {
+                                    var search by remember { mutableStateOf("") }
+                                    if (saved.size > 1 || search.isNotEmpty()) {
+                                        SshSearchField(search, R.string.ssh_search_saved, "ssh-saved-search") { search = it }
+                                    }
+                                    val entries = saved.filter { SavedComputers.matchesSearch(it, search) }
+                                    if (entries.isEmpty()) Text(stringResource(R.string.ssh_no_saved_match))
+                                    for (entry in entries) key(entry) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            OutlinedButton(onClick = {
+                                                fillForm(entry.host, entry.port.toString(), entry.user)
+                                            }, enabled = !busy, modifier = Modifier.weight(1f)) {
+                                                Column {
+                                                    if (entry.nickname.isNotEmpty()) {
+                                                        Text(entry.nickname, style = MaterialTheme.typography.titleSmall)
+                                                    }
+                                                    Text(entry.user + "@" + entry.address)
+                                                }
+                                            }
+                                            IconButton(enabled = !busy, onClick = { renaming = entry }) {
+                                                Icon(Icons.Default.Edit,
+                                                    stringResource(R.string.ssh_rename_account, entry.user, entry.address))
+                                            }
+                                            IconButton(enabled = !busy, onClick = { pendingRemoval = entry }) {
+                                                Icon(Icons.Default.Delete,
+                                                    stringResource(R.string.ssh_remove_account, entry.user, entry.address))
+                                            }
                                         }
                                     }
                                 }
@@ -491,6 +539,21 @@ internal fun SshConnectionDialog(
 }
 
 @Composable
+private fun SshSearchField(query: String, label: Int, tag: String, onChange: (String) -> Unit) {
+    OutlinedTextField(query, onChange,
+        label = { Text(stringResource(label)) },
+        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+        trailingIcon = if (query.isNotEmpty()) {
+            {
+                IconButton(onClick = { onChange("") }) {
+                    Icon(Icons.Default.Close, stringResource(R.string.device_list_clear_search))
+                }
+            }
+        } else null,
+        singleLine = true, modifier = Modifier.fillMaxWidth().testTag(tag))
+}
+
+@Composable
 internal fun SshDeviceList(
     devices: List<UsbDevice>,
     busy: Boolean,
@@ -499,29 +562,34 @@ internal fun SshDeviceList(
 ) {
     // Keep the filter through live snapshots and manual refresh, but forget it on sign-out.
     var query by remember { mutableStateOf("") }
+    var readyOnly by remember { mutableStateOf(false) }
     if (devices.size > 1 || query.isNotEmpty()) {
-        OutlinedTextField(query, { query = it },
-            label = { Text(stringResource(R.string.ssh_search_usb)) },
-            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-            trailingIcon = if (query.isNotEmpty()) {
-                {
-                    IconButton(onClick = { query = "" }) {
-                        Icon(Icons.Default.Close, stringResource(R.string.device_list_clear_search))
-                    }
-                }
-            } else null,
-            singleLine = true, modifier = Modifier.fillMaxWidth().testTag("ssh-search"))
+        SshSearchField(query, R.string.ssh_search_usb, "ssh-search") { query = it }
     }
-    // A filter must never make an ambiguous serial safe to select.
+    // Count the full snapshot before applying either filter so duplicates stay unavailable.
     val counts = remember(devices) { devices.groupingBy { it.serial }.eachCount() }
     val matches = remember(devices, query) {
         val term = query.trim()
         devices.filter { it.matchesSearch(term) }
     }
-    if (!busy && showEmpty && matches.isEmpty()) {
-        Text(stringResource(if (devices.isEmpty()) R.string.ssh_no_devices else R.string.ssh_search_empty))
+    val ready = remember(matches, counts) {
+        matches.filter { it.ready && counts[it.serial] == 1 }
     }
-    for (device in matches) {
+    if (devices.size > 1 || readyOnly) {
+        FilterChip(readyOnly, { readyOnly = !readyOnly },
+            label = { Text(stringResource(R.string.ssh_ready_only, ready.size)) },
+            modifier = Modifier.testTag("ssh-ready-only"))
+    }
+    val visible = if (readyOnly) ready else matches
+    if (!busy && showEmpty && visible.isEmpty()) {
+        Text(stringResource(when {
+            devices.isEmpty() -> R.string.ssh_no_devices
+            matches.isEmpty() -> R.string.ssh_search_empty
+            else -> R.string.ssh_none_ready
+        }))
+    }
+    // Cancel an in-progress press when its target disappears or its transport changes.
+    for (device in visible) key(device.serial, device.transportId) {
         val duplicate = counts.getValue(device.serial) > 1
         OutlinedButton(onClick = { mirror(device) }, enabled = !busy && device.ready && !duplicate,
             modifier = Modifier.fillMaxWidth()) {

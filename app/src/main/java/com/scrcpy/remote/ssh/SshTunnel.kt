@@ -33,12 +33,19 @@ internal enum class SshProblem(val messageId: Int) {
 internal class SshFailure(val problem: SshProblem) : IOException(problem.name)
 
 @Serializable
-internal data class SshEndpoint(val host: String, val port: Int, val user: String) {
+internal data class SshEndpoint(
+    val host: String,
+    val port: Int,
+    val user: String,
+    // Display metadata only. Defaults are omitted when encoding pre-3.6.9 entries.
+    val nickname: String = "",
+) {
     val address get() = EndpointHost.label(host, port)
     val pinKey get() = requireNotNull(sshPinKey(host, port))
     init {
         require(EndpointHost.normalize(host) != null && port in 1..65535)
         require(validSshUser(user))
+        require(SavedComputers.validNickname(nickname))
     }
 }
 
