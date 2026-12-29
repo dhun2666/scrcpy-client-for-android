@@ -16,6 +16,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
@@ -32,6 +33,7 @@ import com.scrcpy.remote.scrcpy.DeviceEncoder
 import com.scrcpy.remote.scrcpy.VideoCodec
 import com.scrcpy.remote.session.DeviceCamerasState
 import com.scrcpy.remote.session.DeviceEncodersState
+import com.scrcpy.remote.session.GamepadMode
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -52,6 +54,19 @@ class DeviceCaptureDialogsLayoutTest {
         compose.runOnUiThread {
             compose.activity.setContent {}
             originalOrientation?.let { compose.activity.requestedOrientation = it }
+        }
+    }
+
+    @Test
+    fun gamepadModesRemainReachableInShortLargeTextWindow() {
+        var selected: GamepadMode? = null
+        renderInConstrainedWindow(text(R.string.gamepad_help)) {
+            GamepadDialog(GamepadMode.KEYS, onSelect = { selected = it }, onDismiss = {})
+        }
+        compose.onNodeWithText(text(R.string.cancel)).performScrollTo().assertIsDisplayed()
+        for (mode in GamepadMode.entries.reversed()) {
+            compose.onNodeWithText(text(mode.label)).performScrollTo().assertIsDisplayed().performTouchInput { click() }
+            compose.runOnIdle { assertEquals(mode, selected) }
         }
     }
 

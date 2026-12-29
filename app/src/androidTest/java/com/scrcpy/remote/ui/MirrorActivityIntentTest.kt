@@ -18,6 +18,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.scrcpy.remote.session.ConnectionRecoveryPolicy
 import com.scrcpy.remote.session.EncodedMedia
+import com.scrcpy.remote.session.GamepadMode
 import com.scrcpy.remote.session.MirrorUiState
 import com.scrcpy.remote.session.MirrorViewModel
 import com.scrcpy.remote.session.SessionGeneration
@@ -39,10 +40,14 @@ class MirrorActivityIntentTest {
 
     @Test fun inputLockSurvivesRecreationAndRetryButNotAnExplicitDifferentTarget() {
         withFailedSession { scenario, model, generations ->
-            scenario.onActivity { model.setInputLocked(true) }
+            scenario.onActivity {
+                model.setGamepadMode(GamepadMode.UHID)
+                model.setInputLocked(true)
+            }
             scenario.recreate()
             scenario.onActivity {
                 assertSame(model, ViewModelProvider(it)[MirrorViewModel::class.java])
+                assertEquals(GamepadMode.UHID, model.gamepadMode.value)
                 assertTrue(model.inputState.value.locked)
             }
             val before = generations.token()
@@ -63,12 +68,14 @@ class MirrorActivityIntentTest {
             }
             scenario.onActivity {
                 assertTrue(model.inputState.value.locked)
+                assertEquals(GamepadMode.UHID, model.gamepadMode.value)
                 it.startActivity(MirrorActivity.newIntent(it, "different-input-target.example", INVALID_PORT))
             }
             awaitCondition("The explicit new target starts unlocked") {
                 model.endpointLabel().startsWith("different-input-target.example:") &&
                     model.state.value is MirrorUiState.Failed && !model.inputState.value.locked
             }
+            assertEquals(GamepadMode.KEYS, model.gamepadMode.value)
         }
     }
 

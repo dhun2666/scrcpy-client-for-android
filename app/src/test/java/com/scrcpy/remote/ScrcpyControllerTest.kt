@@ -93,6 +93,38 @@ class ScrcpyControllerTest {
         assertArrayEquals(bytes.toByteArray(), actual)
     }
 
+    @Test fun alternatingStickMotionCannotBuryPressesOrReleasesBehindAStall() {
+        val gate = Gate()
+        val stream = RecordingStream(writeGate = gate)
+        val controller = ScrcpyController(stream)
+        fun sample(id: Int, x: Int) = ControlMessage.UhidInput(id, byteArrayOf(x.toByte()), motionOnly = true)
+        try {
+            val start = ControlMessage.expandNotificationPanel()
+            val down = ControlMessage.UhidInput(1, byteArrayOf(1))
+            val up = ControlMessage.UhidInput(1, byteArrayOf(0))
+            assertTrue(controller.send(start))
+            gate.awaitEntered()
+            repeat(4096) {
+                assertTrue(controller.send(sample(1, it)))
+                assertTrue(controller.send(sample(2, it)))
+            }
+            assertTrue(controller.send(down))
+            assertTrue(controller.send(sample(1, 2)))
+            assertTrue(controller.send(sample(1, 3)))
+            assertFalse(controller.flushPending(0))
+            assertTrue(controller.send(sample(1, 4)))
+            assertTrue(controller.send(up))
+            assertTrue(controller.send(ControlMessage.UhidDestroy(1)))
+            gate.open()
+            assertTrue(controller.flushPending(5000))
+            assertWire(listOf(start, sample(1, 4095), sample(2, 4095), down, sample(1, 3),
+                sample(1, 4), up, ControlMessage.UhidDestroy(1)), stream.snapshot())
+        } finally {
+            gate.open()
+            controller.stop()
+        }
+    }
+
     @Test
     fun writesMessagesInOrder() {
         val stream = RecordingStream()

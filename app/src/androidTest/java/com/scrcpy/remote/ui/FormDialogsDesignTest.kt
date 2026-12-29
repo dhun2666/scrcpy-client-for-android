@@ -7,6 +7,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -139,6 +140,51 @@ class FormDialogsDesignTest {
         compose.waitForIdle()
         compose.onNodeWithText(text(R.string.pair_add_device)).performClick()
         assertEquals("192.0.2.51" to 41823, addedEndpoint)
+    }
+
+    @Test fun fillingAnEndpointRequiresReviewAndNeverTruncatesThePort() {
+        var saved: Pair<String, Int>? = null
+        show { DeviceEditorDialog(null, {}, { saved = it.host to it.port }) }
+        val host = compose.onNodeWithText(text(R.string.field_ip_address))
+        val port = compose.onNodeWithText(text(R.string.field_port))
+        host.performTextReplacement("[2001:db8::2]:32100")
+        compose.onNodeWithText(text(R.string.fill_host_port)).performClick()
+        assertEquals(null, saved)
+        compose.onNodeWithText("2001:db8::2").assertExists()
+        compose.onNodeWithText("32100").assertExists()
+        val save = compose.onNodeWithText(text(R.string.save))
+        for (bad in listOf("222222", "4f2", "000000", "65536")) {
+            port.performTextReplacement(bad)
+            compose.onNodeWithText(bad).assertExists()
+            save.assertIsNotEnabled()
+        }
+        port.performTextReplacement("32000")
+        save.assertIsEnabled().performClick()
+        assertEquals("2001:db8::2" to 32000, saved)
+    }
+
+    @Test fun manualPairingOnlySendsTheUnchangedSixDigitCodeAndReviewedPort() {
+        var result: Triple<String, Int, String>? = null
+        show { PairDialog(PairingState.Idle, { host, port, code -> result = Triple(host, port, code) }, {}) }
+        val address = compose.onNodeWithText(text(R.string.field_ip_address))
+        val port = compose.onNodeWithText(text(R.string.field_pairing_port))
+        val code = compose.onNodeWithText(text(R.string.field_pairing_code))
+        code.performTextReplacement("001122")
+        address.performTextReplacement("192.0.2.19:42317")
+        compose.onNodeWithText(text(R.string.fill_host_port)).performClick()
+        assertEquals(null, result)
+        val pair = compose.onNodeWithText(text(R.string.pair))
+        pair.assertIsEnabled()
+        port.performTextReplacement("423177")
+        pair.assertIsNotEnabled()
+        port.performTextReplacement("42317")
+        for (bad in listOf("1234567", "123a456", "１２３４５６", "12")) {
+            code.performTextReplacement(bad)
+            pair.assertIsNotEnabled()
+        }
+        code.performTextReplacement("001122")
+        pair.performClick()
+        assertEquals(Triple("192.0.2.19", 42317, "001122"), result)
     }
 
     private fun top(label: Int) = compose.onNodeWithText(text(label)).fetchSemanticsNode().boundsInRoot.top

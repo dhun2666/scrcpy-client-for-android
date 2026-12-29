@@ -285,7 +285,30 @@ class MirrorViewModel @JvmOverloads constructor(
     private val _inputState = kotlinx.coroutines.flow.MutableStateFlow(input.state)
     val inputState = _inputState.asStateFlow()
 
+    private val gamepads = GamepadForwarder { input.send(it) }
+    private val _gamepadMode = kotlinx.coroutines.flow.MutableStateFlow(
+        savedState.get<GamepadMode>(STATE_GAMEPAD_MODE) ?: GamepadMode.KEYS)
+    val gamepadMode = _gamepadMode.asStateFlow()
+
+    fun setGamepadMode(mode: GamepadMode) {
+        if (mode == _gamepadMode.value) return
+        releaseHeldKeys()
+        gamepads.close()
+        savedState[STATE_GAMEPAD_MODE] = mode
+        _gamepadMode.value = mode
+    }
+
+    internal val liveGamepads: GamepadForwarder?
+        get() = gamepads.takeIf {
+            _gamepadMode.value == GamepadMode.UHID && visible && _state.value is MirrorUiState.Connected &&
+                !cameraSession && !input.state.locked
+        }
+
+    internal fun removeGamepad(deviceId: Int) = gamepads.remove(deviceId)
+
     fun setInputLocked(locked: Boolean) {
+        // Destroy before locking. Once locked, the input gate rejects all UHID frames.
+        if (locked) gamepads.close()
         val current = _state.value as? MirrorUiState.Connected
         input.setLocked(locked, current?.videoWidth ?: 0, current?.videoHeight ?: 0)
         savedState[STATE_INPUT_LOCKED] = locked
@@ -1130,6 +1153,7 @@ class MirrorViewModel @JvmOverloads constructor(
             // release is delivered to whatever has focus next, not to us. Sent through `send`
             // directly, which has no visibility guard of its own.
             releaseHeldKeys()
+            gamepads.close()
             recoveryJob?.cancel()
             recoveryJob = null
             // Cancelling a manual retry's discovery leaves its "Connecting" behind with no work
@@ -1256,6 +1280,7 @@ class MirrorViewModel @JvmOverloads constructor(
      */
     fun releaseHeldKeys() {
         input.releaseKeys()
+        gamepads.releaseAll()
     }
 
     /** Whether a mouse Back/Forward button press would actually be forwarded by [sendMouseButton]. */
@@ -3420,6 +3445,7 @@ class MirrorViewModel @JvmOverloads constructor(
             releaseHeldKeys()
             releasePointers(current.videoWidth, current.videoHeight)
         }
+        gamepads.close()
         val oldSession = session
         val oldVideo = video
         val oldAudio = audio
@@ -3515,6 +3541,7 @@ class MirrorViewModel @JvmOverloads constructor(
 
         private class BundleTooLargeException : java.io.IOException("The bundle's files are too large")
 
+        private const val STATE_GAMEPAD_MODE = "mirror.gamepadMode"
         private const val STATE_INPUT_LOCKED = "mirror.inputLocked"
         private const val TAG = "MirrorViewModel"
         private const val LIVE_ACK_TIMEOUT_MS = 600L

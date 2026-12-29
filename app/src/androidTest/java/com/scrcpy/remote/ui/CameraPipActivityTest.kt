@@ -15,7 +15,6 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.Parcel
-import android.os.ParcelFileDescriptor
 import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
@@ -66,7 +65,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.*
 import org.junit.Assume.assumeTrue
 import org.junit.After
-import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -84,53 +82,25 @@ class CameraPipActivityTest {
     @get:Rule val compose = createEmptyComposeRule()
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val context = ApplicationProvider.getApplicationContext<Context>()
-    private val userId = shellOutput("am get-current-user").trim().toInt().also { require(it >= 0) }
     private val paintedSurfaces = mutableMapOf<SurfaceHolder, Int>()
-    private var originalImmersiveConfirmation: String? = null
-    private var immersiveConfirmationRead = false
+    private val education = FullscreenEducation()
 
-    @Before fun rememberSystemImmersiveConfirmation() {
-        originalImmersiveConfirmation = readImmersiveConfirmation()
-        immersiveConfirmationRead = true
-    }
-
-    @After fun restoreSystemImmersiveConfirmation() {
-        if (!immersiveConfirmationRead) return
-        instrumentation.uiAutomation.waitForIdle(300, 5_000)
-        if (readImmersiveConfirmation() == originalImmersiveConfirmation) return
-        val original = originalImmersiveConfirmation
-        val command = if (original == null) {
-            // Android 8 rejects --user for "settings delete"; the provider supports scoped deletion.
-            "content delete --user $userId --uri content://settings/secure/immersive_mode_confirmations"
-        } else {
-            require(original.none { it.isWhitespace() }) { "Unexpected fullscreen-education preference" }
-            // UiAutomation executes the program directly; shell quotes would become stored data.
-            "settings --user $userId put secure immersive_mode_confirmations $original"
-        }
-        shellOutput(command)
-        val deadline = SystemClock.uptimeMillis() + 3_000
-        while (readImmersiveConfirmation() != original && SystemClock.uptimeMillis() < deadline) {
-            SystemClock.sleep(100)
-            shellOutput(command)
-        }
-        assertEquals("The fixture must restore Android's fullscreen-education preference",
-            originalImmersiveConfirmation, readImmersiveConfirmation())
-    }
+    @After fun restoreSystemImmersiveConfirmation() = education.close()
 
     @Test fun fullscreenEducationCleanupRestoresBothAbsentAndConfirmedPreferencesForTheCurrentUser() {
-        val preserved = originalImmersiveConfirmation
+        val preserved = education.original
         try {
-            originalImmersiveConfirmation = null
-            shellOutput("settings --user $userId put secure immersive_mode_confirmations confirmed")
-            assertEquals("confirmed", readImmersiveConfirmation())
+            education.original = null
+            education.shellOutput("settings --user ${education.userId} put secure immersive_mode_confirmations confirmed")
+            assertEquals("confirmed", education.read())
             restoreSystemImmersiveConfirmation()
-            assertNull(readImmersiveConfirmation())
+            assertNull(education.read())
 
-            originalImmersiveConfirmation = "confirmed"
+            education.original = "confirmed"
             restoreSystemImmersiveConfirmation()
-            assertEquals("confirmed", readImmersiveConfirmation())
+            assertEquals("confirmed", education.read())
         } finally {
-            originalImmersiveConfirmation = preserved
+            education.original = preserved
         }
     }
 
@@ -296,12 +266,12 @@ class CameraPipActivityTest {
             compose.onNodeWithContentDescription(text(R.string.camera_pip_action))
                 .performScrollTo().assertIsDisplayed().assertIsEnabled()
                 .performSemanticsAction(SemanticsActions.OnClick)
-            withAccessibleWindows {
+            education.withAccessibleWindows {
                 var retryAfterEducation = false
                 awaitMain("Native camera PiP", diagnostics = { fixtureStatus(fixture) }, beforeCheck = {
                     // Android may show its delayed fullscreen education after the first tap.
                     // Only retry after dismissing that observed system interruption.
-                    if (dismissImmersiveConfirmation()) retryAfterEducation = true
+                    if (education.dismissIfVisible()) retryAfterEducation = true
                     if (retryAfterEducation) {
                         var foreground = false
                         main {
@@ -478,7 +448,7 @@ class CameraPipActivityTest {
             enterPip(fixture)
             val connected = fixture.model.state.value
             try {
-                shellOutput("input keyevent KEYCODE_SLEEP")
+                education.shellOutput("input keyevent KEYCODE_SLEEP")
                 awaitMain("A sleeping display hides the PiP owner", diagnostics = { fixtureStatus(fixture) }) {
                     !power.isInteractive &&
                         !fixture.activity.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
@@ -490,8 +460,8 @@ class CameraPipActivityTest {
                     assertTrue(fixture.model.activeSettings.value?.backgroundAudio == true)
                 }
             } finally {
-                shellOutput("input keyevent KEYCODE_WAKEUP")
-                shellOutput("wm dismiss-keyguard")
+                education.shellOutput("input keyevent KEYCODE_WAKEUP")
+                education.shellOutput("wm dismiss-keyguard")
                 awaitMain("The test must leave the controller awake and unlocked") {
                     power.isInteractive && !keyguard.isKeyguardLocked
                 }
@@ -533,11 +503,11 @@ class CameraPipActivityTest {
                         fixture.activity.enterPictureInPictureMode(params)
                     })
                 }
-                withAccessibleWindows {
+                education.withAccessibleWindows {
                     var offerFocused = false
                     awaitMain("Pending recording returns to its focused full-sized offer",
                         diagnostics = { fixtureStatus(fixture) }, beforeCheck = {
-                            dismissImmersiveConfirmation()
+                            education.dismissIfVisible()
                             offerFocused = instrumentation.uiAutomation.windows.any { window ->
                                 val root = window.root
                                 if (root == null || !window.isFocused || window.isInPictureInPictureMode ||
@@ -853,7 +823,7 @@ class CameraPipActivityTest {
                             (field<VideoDecoder?>(model, "video")?.frameStats()?.surfaceFrames ?: 0) > 0
                     }
                 }
-                withAccessibleWindows {
+                education.withAccessibleWindows {
                     awaitMain("Camera video surface and foreground focus", diagnostics = {
                         val surface = findMirror(activity.window.decorView)?.screenshotSurface
                         "state=${model.state.value}; lifecycle=${activity.lifecycle.currentState}; " +
@@ -1043,24 +1013,9 @@ class CameraPipActivityTest {
         return null
     }
 
-    private fun withAccessibleWindows(block: () -> Unit) {
-        val automation = instrumentation.uiAutomation
-        val info = automation.serviceInfo
-        val previousFlags = info.flags
-        info.flags = previousFlags or AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS or
-            AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS
-        automation.serviceInfo = info
-        try {
-            block()
-        } finally {
-            info.flags = previousFlags
-            automation.serviceInfo = info
-        }
-    }
-
     private fun assertNativePipContent(fixture: Fixture, expected: List<String>, absent: List<String>) {
         var visible = emptySet<String>()
-        withAccessibleWindows {
+        education.withAccessibleWindows {
             try {
                 // Compose's test root registry only includes resumed Activities. PiP is paused,
                 // so inspect its real accessibility window rather than accepting an empty tree.
@@ -1242,34 +1197,6 @@ class CameraPipActivityTest {
         }
     }
 
-    private fun dismissImmersiveConfirmation(): Boolean {
-        val resourceOwners = listOf("android", "com.android.systemui")
-        for (window in instrumentation.uiAutomation.windows) {
-            val root = window.root ?: continue
-            // The education moved from framework resources to SystemUI on newer images.
-            // Restrict the window and IDs rather than matching a localized "Got it" label.
-            val education = window.title?.toString() == "ImmersiveModeConfirmation" ||
-                resourceOwners.any {
-                    root.findAccessibilityNodeInfosByViewId("$it:id/immersive_cling_description").isNotEmpty()
-                }
-            if (!education) continue
-            val confirm = resourceOwners.flatMap { root.findAccessibilityNodeInfosByViewId("$it:id/ok") }
-                .firstOrNull { it.isVisibleToUser && it.isEnabled && it.isClickable } ?: continue
-            assertTrue("Android's fullscreen education must be dismissed, not bypassed",
-                confirm.performAction(AccessibilityNodeInfo.ACTION_CLICK))
-            return true
-        }
-        return false
-    }
-
-    private fun readImmersiveConfirmation(): String? =
-        shellOutput("settings --user $userId get secure immersive_mode_confirmations")
-            .trim().takeUnless { it.isEmpty() || it == "null" }
-
-    private fun shellOutput(command: String): String =
-        ParcelFileDescriptor.AutoCloseInputStream(instrumentation.uiAutomation.executeShellCommand(command))
-            .bufferedReader().use { it.readText() }
-
     private fun openTools() {
         compose.onNode(controlHandle(context, expanded = false)).performClick()
         compose.onNodeWithContentDescription(text(R.string.compact_more_controls)).performClick()
@@ -1286,7 +1213,7 @@ class CameraPipActivityTest {
     private fun awaitMain(
         message: String,
         diagnostics: (() -> String)? = null,
-        beforeCheck: () -> Unit = { dismissImmersiveConfirmation() },
+        beforeCheck: () -> Unit = { education.dismissIfVisible() },
         timeoutMillis: Long = 15_000,
         condition: () -> Boolean,
     ) {

@@ -11,6 +11,7 @@ import android.content.ActivityNotFoundException
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Rect
+import android.hardware.input.InputManager
 import android.os.Build
 import android.net.Uri
 import android.os.Bundle
@@ -20,6 +21,7 @@ import android.util.Log
 import android.util.Rational
 import android.view.InputDevice
 import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.view.View
@@ -73,6 +75,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -110,6 +113,7 @@ import com.scrcpy.remote.session.DeviceAppPages
 import com.scrcpy.remote.session.MirrorSessionService
 import com.scrcpy.remote.session.MirrorUiState
 import com.scrcpy.remote.session.KeyForwardingPolicy
+import com.scrcpy.remote.session.GamepadMode
 import com.scrcpy.remote.session.FileTransfers
 import com.scrcpy.remote.session.MirrorViewModel
 import com.scrcpy.remote.session.RecordingSound
@@ -123,6 +127,8 @@ class MirrorActivity : ComponentActivity() {
 
     private val viewModel: MirrorViewModel by viewModels()
     private val screenshots: ScreenshotViewModel by viewModels()
+    private val gamepads by lazy { AndroidGamepads(viewModel) }
+    private var panelOpen = false
     private var screenshotSurface: SurfaceView? = null
     private var pipMode by mutableStateOf(false)
     private var pipEntryRequested by mutableStateOf(false)
@@ -455,6 +461,7 @@ class MirrorActivity : ComponentActivity() {
         if (current == null || current.sshId != next.sshId ||
             !sameEndpoint(current.host, current.port, next.host, next.port)) {
             viewModel.setInputLocked(false)
+            viewModel.setGamepadMode(GamepadMode.KEYS)
         }
         exitAfterRecording = false
         setIntent(intent)
@@ -616,6 +623,12 @@ class MirrorActivity : ComponentActivity() {
                         fullscreenToolsAvailable = canUseSessionTools(),
                         canUseSessionTools = ::canUseSessionTools,
                         onPipDialogChanged = { pipDialogOpen = it },
+                        onPanelChanged = { open ->
+                            if (open && !panelOpen) viewModel.releaseHeldKeys()
+                            panelOpen = open
+                        },
+                        attachGamepads = { gamepads.attachConnected() },
+                        onGamepadKey = ::handleGamepadKey,
                         onRequestCameraPip = { requestCameraPictureInPicture() },
                         onPipStateChanged = ::reconcileCameraPip,
                         onShareArtefact = ::launchArtefactShare,
@@ -687,6 +700,17 @@ class MirrorActivity : ComponentActivity() {
     /** The on-screen draft field owns the keyboard while it is open. */
     private var typingLocally = false
 
+    private fun remoteGamepadInput() = canUseSessionTools() && hasWindowFocus() &&
+        !typingLocally && !panelOpen && !pipDialogOpen && viewModel.state.value is MirrorUiState.Connected &&
+        viewModel.activeSettings.value?.camera == null
+
+    // Focused Compose controls see the preview first. When no child owns focus, hardware
+    // keys still reach onKeyDown/onKeyUp. A handled preview never reaches those callbacks.
+    private fun handleGamepadKey(event: KeyEvent) = gamepads.key(event, remoteGamepadInput())
+
+    override fun dispatchGenericMotionEvent(ev: MotionEvent): Boolean =
+        gamepads.motion(ev, remoteGamepadInput()) || super.dispatchGenericMotionEvent(ev)
+
     /**
      * Sends physical key presses to the mirrored device.
      *
@@ -696,12 +720,12 @@ class MirrorActivity : ComponentActivity() {
      * default handling, which keeps local Back, volume and shortcuts behaving exactly as before.
      */
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean =
-        consumedAsMouseButton(keyCode, event) ||
+        consumedAsMouseButton(keyCode, event) || handleGamepadKey(event) ||
             forwardKey(MirrorViewModel.ACTION_DOWN, keyCode, event) ||
             super.onKeyDown(keyCode, event)
 
     override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean =
-        consumedAsMouseButton(keyCode, event) ||
+        consumedAsMouseButton(keyCode, event) || handleGamepadKey(event) ||
             forwardKey(MirrorViewModel.ACTION_UP, keyCode, event) ||
             super.onKeyUp(keyCode, event)
 
@@ -725,6 +749,9 @@ class MirrorActivity : ComponentActivity() {
     private fun forwardKey(action: Int, keyCode: Int, event: KeyEvent): Boolean {
         val connected = viewModel.state.value is MirrorUiState.Connected
         if (!KeyForwardingPolicy.shouldForward(keyCode, connected, typingLocally)) return false
+        // Keys declined by a local menu must not fall through to keyboard injection.
+        if (AndroidGamepads.isGamepadKey(event) &&
+            (viewModel.gamepadMode.value != GamepadMode.KEYS || !remoteGamepadInput())) return false
         // The device applies its own layout to the keycode and modifiers, which is what scrcpy's
         // default keyboard mode does. Repeats are forwarded so a held key repeats remotely too.
         return viewModel.sendKeyEvent(action, keyCode, event.repeatCount, event.metaState)
@@ -735,6 +762,8 @@ class MirrorActivity : ComponentActivity() {
         pipEntryStop?.cancel()
         pipEntryStop = null
         viewModel.onVisibilityChanged(true)
+        getSystemService(InputManager::class.java).registerInputDeviceListener(gamepads, null)
+        gamepads.attachConnected()
     }
 
     override fun onResume() {
@@ -754,6 +783,7 @@ class MirrorActivity : ComponentActivity() {
 
     override fun onStop() {
         super.onStop()
+        getSystemService(InputManager::class.java).unregisterInputDeviceListener(gamepads)
         viewModel.onVisibilityChanged(false)
         if (pipCloseArmed && !isChangingConfigurations) {
             if (pipReturnWatchdog?.isActive == true && !isFinishing) {
@@ -912,6 +942,9 @@ private fun MirrorScreen(
     fullscreenToolsAvailable: Boolean,
     canUseSessionTools: () -> Boolean,
     onPipDialogChanged: (Boolean) -> Unit,
+    onPanelChanged: (Boolean) -> Unit,
+    attachGamepads: () -> Unit,
+    onGamepadKey: (KeyEvent) -> Boolean,
     onRequestCameraPip: () -> Unit,
     onPipStateChanged: () -> Unit,
     onShareArtefact: (Intent) -> Boolean,
@@ -927,6 +960,8 @@ private fun MirrorScreen(
 ) {
     val state by viewModel.state.collectAsState()
     val inputState by viewModel.inputState.collectAsState()
+    val gamepadMode by viewModel.gamepadMode.collectAsState()
+    var showGamepads by rememberSaveable { mutableStateOf(false) }
     val audio by viewModel.audioState.collectAsState()
     val deviceScreenOff by viewModel.deviceScreenOff.collectAsState()
     val deviceApps by viewModel.apps.collectAsState()
@@ -1028,13 +1063,18 @@ private fun MirrorScreen(
     var savingDeviceSettings by remember { mutableStateOf(false) }
     var confirmApplySettings by rememberSaveable { mutableStateOf(false) }
     val dialogOpen = showApps || showEncoders || showAudioEncoders || showDisplays ||
-        showCameras || showStreamChoices || showDetails || confirmLeave || showDeviceSettings ||
+        showCameras || showStreamChoices || showGamepads || showDetails || confirmLeave || showDeviceSettings ||
         savingDeviceSettings || confirmApplySettings || soundChoice != null ||
         appOffer != null || installOutcome != null
     val pipWorkPending = recording || recordingFinishing || finishedRecording != null || recordingSaveInProgress ||
         transfer.running || transferHold || capture.busy || capture.pendingToken != null ||
         capture.shareFile != null || externalActivityOpen
     SideEffect { onPipDialogChanged(dialogOpen) }
+    LaunchedEffect(gamepadMode, connected?.sessionGeneration, inputState.locked, fullscreenToolsAvailable) {
+        if (fullscreenToolsAvailable && connected != null && !inputState.locked && gamepadMode == GamepadMode.UHID) {
+            attachGamepads()
+        }
+    }
     LaunchedEffect(pipMode, state, activeSettings, pipWorkPending, pendingConnection) {
         if (pipMode) onPipStateChanged()
     }
@@ -1147,6 +1187,7 @@ private fun MirrorScreen(
 
     Box(
         modifier = Modifier.fillMaxSize().background(Color.Black).onSizeChanged { viewportSize = it }
+            .onPreviewKeyEvent { onGamepadKey(it.nativeKeyEvent) }
             .testTag("mirror-content"),
         contentAlignment = Alignment.Center,
     ) {
@@ -1297,6 +1338,8 @@ private fun MirrorScreen(
                     cameraPipBlocked = pipWorkPending || dialogOpen,
                     inputLocked = inputState.locked,
                     onInputLockedChange = { if (canUseSessionTools()) viewModel.setInputLocked(it) },
+                    gamepadMode = gamepadMode,
+                    onGamepadSettings = { if (canUseSessionTools()) showGamepads = true },
                     precisionPad = precisionPad,
                     onPrecisionPadChange = { if (canUseSessionTools()) precisionPad = it },
                     compactRequests = compactRequests,
@@ -1310,7 +1353,7 @@ private fun MirrorScreen(
                     onLocalTypingChanged(typing)
                 },
                 inputLockBanner = lockBanner,
-                onPanelModalChanged = { controlsModal = it },
+                onPanelModalChanged = { controlsModal = it; onPanelChanged(it) },
             )
         }
         if (connected == null && inputState.locked && !hideSessionTools) {
@@ -1626,6 +1669,17 @@ private fun MirrorScreen(
             onDismiss = { showDisplays = false },
         )
     }
+    if (showGamepads) {
+        if (connected == null || inputState.locked || activeSettings?.camera != null) {
+            LaunchedEffect(Unit) { showGamepads = false }
+        } else {
+            GamepadDialog(gamepadMode, onSelect = {
+                viewModel.setGamepadMode(it)
+                showGamepads = false
+                compactRequests++
+            }, onDismiss = { showGamepads = false })
+        }
+    }
     if (showStreamChoices) {
         val running = activeSettings
         if (running == null || connected == null) {
@@ -1857,6 +1911,8 @@ private fun rememberMirrorActions(    viewModel: MirrorViewModel,
     cameraPipBlocked: Boolean,
     inputLocked: Boolean,
     onInputLockedChange: (Boolean) -> Unit,
+    gamepadMode: GamepadMode,
+    onGamepadSettings: () -> Unit,
     precisionPad: Boolean,
     onPrecisionPadChange: (Boolean) -> Unit,
     compactRequests: Int,
@@ -1938,6 +1994,8 @@ private fun rememberMirrorActions(    viewModel: MirrorViewModel,
     cameraPipBlocked = cameraPipBlocked,
     inputLocked = inputLocked,
     onInputLockedChange = onInputLockedChange,
+    gamepadMode = gamepadMode,
+    onGamepadSettings = onGamepadSettings,
     precisionPad = precisionPad,
     onPrecisionPadChange = onPrecisionPadChange,
     compactRequests = compactRequests,

@@ -14,6 +14,7 @@
     <string name="dialog_edit_device">Edit device</string>
     <string name="field_name_optional">Name (optional)</string>
     <string name="field_ip_address">IP address</string>
+    <string name="fill_host_port">Fill address and port</string>
     <string name="field_port">Port</string>
     <string name="port_help">Use the connection port from Wireless debugging, or 5555 after \'adb tcpip 5555\'.</string>
     <string name="save">Save</string>
@@ -22,7 +23,7 @@
 
     <!-- Pairing -->
     <string name="pair_title">Pair with device</string>
-    <string name="pair_help">Open Developer options \u2192 Wireless debugging \u2192 Pair device with pairing code on the target device and copy the values shown there.</string>
+    <string name="pair_help">Open Developer options \u2192 Wireless debugging \u2192 Pair device with pairing code on the target device and copy the values shown there. You can paste the address and port together.</string>
     <string name="field_pairing_port">Pairing port</string>
     <string name="field_pairing_code">Pairing code</string>
     <string name="pair">Pair</string>
@@ -305,7 +306,7 @@
     <string name="ui_invalid_link_title">Invalid connection link</string>
     <string name="ui_invalid_link_message">Use scrcpy://connect?host=192.168.1.20&amp;port=5555 or scrcpy://192.168.1.20:5555. A valid host and a port from 1 to 65535 are required. Only an omitted port defaults to 5555.\n\nA link may also name a codec, sound, size, frame rate, orientation or screen behaviour. Any value it gives has to be one this app recognises, or the whole link is refused rather than connecting with something you did not ask for.</string>
     <string name="ui_host_error">Enter a valid host name or IP address.</string>
-    <string name="ui_port_error">Enter a port from 1 to 65535.</string>
+    <string name="ui_port_error">Enter a port from 1 to 65535 using up to five digits.</string>
     <string name="ui_name_length_error">Use a name with 1 to 100 characters.</string>
     <string name="ui_name_invisible_error">Name can\'t contain invisible or control characters</string>
     <string name="ui_setting_audio_codec">Audio codec</string>

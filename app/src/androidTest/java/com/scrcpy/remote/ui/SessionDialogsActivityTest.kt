@@ -13,6 +13,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -29,6 +30,7 @@ import com.scrcpy.remote.R
 import com.scrcpy.remote.data.DeviceRepository
 import com.scrcpy.remote.data.MirrorSettings
 import com.scrcpy.remote.session.MirrorSessionService
+import com.scrcpy.remote.session.GamepadMode
 import com.scrcpy.remote.session.MirrorUiState
 import com.scrcpy.remote.session.MirrorViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -118,18 +120,42 @@ class SessionDialogsActivityTest {
         }
     }
 
+    @Test fun gamepadChoiceIsAppliedToTheActiveSessionAndReturnsToTheMirror() {
+        session { _, model ->
+            forceConnected(model)
+            assertEquals(GamepadMode.KEYS, model.gamepadMode.value)
+            openMore()
+            compose.onNodeWithContentDescription(text(R.string.gamepad_title)).performScrollTo().performClick()
+            compose.onNodeWithText(text(R.string.gamepad_uhid)).performScrollTo().performClick()
+            awaitMain("UHID selected") { model.gamepadMode.value == GamepadMode.UHID }
+            compose.onNodeWithText(text(R.string.gamepad_heading)).assertDoesNotExist()
+            compose.onNodeWithContentDescription(text(R.string.compact_more_controls)).performClick()
+            compose.onNodeWithContentDescription(text(R.string.gamepad_title)).performScrollTo().performClick()
+            compose.onNodeWithText(text(R.string.gamepad_off)).performScrollTo().performClick()
+            awaitMain("Gamepad forwarding off") { model.gamepadMode.value == GamepadMode.OFF }
+        }
+    }
+
     @Test fun aMouseBackButtonGoesToTheDeviceWithoutAlsoAskingToEndTheSession() {
         // A mouse's Back button arrives twice: as a button press the screen sends to the device, and
         // as a Back key Android makes from it. Android 13+ gave that key to the back handling before
         // the screen could drop it, so one click went back on the device and asked to end the session.
-        session { _, model ->
-            forceConnected(model)
-            compose.waitForIdle()
-            pressBack(InputDevice.SOURCE_MOUSE)
-            compose.onNodeWithText(text(R.string.session_leave_title)).assertDoesNotExist()
-            // Back from anything else is this phone's own, and still asks.
-            pressBack(InputDevice.SOURCE_KEYBOARD)
-            compose.onNodeWithText(text(R.string.session_leave_title)).assertIsDisplayed()
+        FullscreenEducation().use { education ->
+            session { scenario, model ->
+                forceConnected(model)
+                lateinit var window: View
+                scenario.onActivity { window = it.window.decorView }
+                // Android can put its first-use fullscreen hint over the mirror during entry.
+                // Injecting Back into that window would test the system prompt instead of the app.
+                education.awaitFocus(compose, window)
+                pressBack(InputDevice.SOURCE_MOUSE)
+                compose.onNodeWithText(text(R.string.session_leave_title)).assertDoesNotExist()
+                // Back from anything else is this phone's own, and still asks.
+                pressBack(InputDevice.SOURCE_KEYBOARD)
+                val prompt = compose.onNodeWithText(text(R.string.session_leave_title))
+                compose.waitUntil(timeoutMillis = 3_000) { prompt.isDisplayed() }
+                prompt.assertIsDisplayed()
+            }
         }
     }
 

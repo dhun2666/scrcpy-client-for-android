@@ -103,6 +103,7 @@ internal class SessionInputGate(
             is ControlMessage.InjectKeycode, is ControlMessage.InjectText,
             is ControlMessage.InjectTouchEvent, is ControlMessage.InjectScrollEvent,
             is ControlMessage.BackOrScreenOn, is ControlMessage.SetDisplayPower,
+            is ControlMessage.UhidCreate, is ControlMessage.UhidInput, is ControlMessage.UhidDestroy,
             is ControlMessage.StartApp, is ControlMessage.CameraSetTorch -> false
         }
     }

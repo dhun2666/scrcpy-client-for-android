@@ -2,5 +2,5 @@
 <resources>
     <!-- The settings sheet's last group, about the app rather than about mirroring. -->
     <string name="settings_about">About</string>
-    <string name="field_ip_help">Shown on the other phone under Wireless debugging.</string>
+    <string name="field_ip_help">Paste the address and port together from Wireless debugging.</string>
 </resources>

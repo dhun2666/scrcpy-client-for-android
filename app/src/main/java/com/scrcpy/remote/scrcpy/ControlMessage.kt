@@ -123,6 +123,53 @@ sealed class ControlMessage {
         }
     }
 
+    /** scrcpy 5.1 UHID frames use big-endian headers. HID payloads use device-specific byte order. */
+    internal class UhidCreate(val id: Int, name: String, descriptor: ByteArray) : ControlMessage() {
+        private val label = name.toByteArray(Charsets.UTF_8)
+        private val bytes = descriptor.copyOf()
+
+        init {
+            require(id in 0..65535 && label.size in 1..127 && bytes.size in 1..4096)
+        }
+
+        override fun writeTo(out: DataOutputStream) {
+            out.writeByte(TYPE_UHID_CREATE)
+            out.writeShort(id)
+            // A generic vendor keeps Android's standard layout. Distinct product IDs prevent
+            // Android from grouping controllers on the same virtual bus into one input device.
+            out.writeShort(0)
+            out.writeShort(id)
+            out.writeByte(label.size)
+            out.write(label)
+            out.writeShort(bytes.size)
+            out.write(bytes)
+        }
+    }
+
+    internal class UhidInput(val id: Int, report: ByteArray, val motionOnly: Boolean = false) : ControlMessage() {
+        private val bytes = report.copyOf()
+
+        init {
+            require(id in 0..65535 && bytes.size in 1..4096)
+        }
+
+        override fun writeTo(out: DataOutputStream) {
+            out.writeByte(TYPE_UHID_INPUT)
+            out.writeShort(id)
+            out.writeShort(bytes.size)
+            out.write(bytes)
+        }
+    }
+
+    internal data class UhidDestroy(val id: Int) : ControlMessage() {
+        init { require(id in 0..65535) }
+
+        override fun writeTo(out: DataOutputStream) {
+            out.writeByte(TYPE_UHID_DESTROY)
+            out.writeShort(id)
+        }
+    }
+
     /** type: 1, on: 1 */
     data class SetDisplayPower(val on: Boolean) : ControlMessage() {
         override fun writeTo(out: DataOutputStream) {

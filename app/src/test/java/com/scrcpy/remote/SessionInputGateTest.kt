@@ -38,6 +38,8 @@ class SessionInputGateTest {
             ControlMessage.expandSettingsPanel(), ControlMessage.collapsePanels(),
             ControlMessage.rotateDevice(), ControlMessage.openHardKeyboardSettings(),
             ControlMessage.cameraZoomIn(), ControlMessage.cameraZoomOut(), ControlMessage.Empty(255),
+            ControlMessage.UhidCreate(1, "Pad", byteArrayOf(1)), ControlMessage.UhidDestroy(1),
+            ControlMessage.UhidInput(1, byteArrayOf(0)),
         )
         blocked.forEach { assertTrue(gate.blocks(it)); assertFalse("$it", gate.send(it)) }
         assertTrue(sent.isEmpty())

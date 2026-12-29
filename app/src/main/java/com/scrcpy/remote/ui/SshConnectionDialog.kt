@@ -39,6 +39,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.scrcpy.remote.R
 import com.scrcpy.remote.adb.EndpointHost
+import com.scrcpy.remote.adb.parsePort
 import com.scrcpy.remote.ssh.*
 import java.io.IOException
 import java.security.MessageDigest
@@ -100,7 +101,7 @@ internal fun SshConnectionDialog(
     val parsed = remember(address) { SshAddress.parse(address) }
     val details = parsed?.takeIf { it.hasDetails || address.startsWith("ssh://", ignoreCase = true) }
     val host = parsed?.host.takeIf { details == null }
-    val portNumber = sshPort(port)
+    val portNumber = parsePort(port)
     val target = remember(host, portNumber, user) {
         if (host != null && portNumber != null && validSshUser(user)) SshEndpoint(host, portNumber, user)
         else null
