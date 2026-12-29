@@ -16,6 +16,7 @@ import com.scrcpy.remote.data.DeviceMirroringSettings
 import com.scrcpy.remote.data.MirrorSettings
 import com.scrcpy.remote.data.PersistenceIssue
 import com.scrcpy.remote.data.SavedDevice
+import com.scrcpy.remote.adb.validPairingCode
 import com.scrcpy.remote.data.SettingsValidation
 import com.scrcpy.remote.session.ConnectionDiagnoser
 import com.scrcpy.remote.session.ConnectionHistoryStore
@@ -410,7 +411,7 @@ class MainViewModel @JvmOverloads constructor(
             }
         }
         val invalid = SettingsValidation.endpointError(host, port)
-            ?: if (code.length != 6 || code.any { it !in '0'..'9' }) getApplication<Application>().getString(R.string.pair_code_six_digits) else null
+            ?: if (!validPairingCode(code)) getApplication<Application>().getString(R.string.pair_code_six_digits) else null
         if (invalid != null) {
             _pairingState.value = PairingState.Failure(invalid)
             return

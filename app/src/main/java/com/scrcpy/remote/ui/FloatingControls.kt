@@ -1,6 +1,7 @@
 package com.scrcpy.remote.ui
 
 import com.scrcpy.remote.R
+import com.scrcpy.remote.session.GamepadMode
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
@@ -85,6 +86,7 @@ import androidx.compose.material.icons.filled.KeyboardDoubleArrowDown
 import androidx.compose.material.icons.filled.KeyboardDoubleArrowUp
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Keyboard
+import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Headphones
@@ -293,6 +295,8 @@ data class MirrorActions(
     val onHearSoundHere: () -> Unit = {},
     /** Opens Picture & sound: this session's codecs and server, applied with one reconnect. */
     val onStreamChoices: () -> Unit = {},
+    val gamepadMode: GamepadMode = GamepadMode.KEYS,
+    val onGamepadSettings: () -> Unit = {},
 )
 
 /** Screen mirroring: back, home, recents, exit, more. Cameras only have exit and more. */
@@ -1213,6 +1217,12 @@ private fun InputControls(
             actions.onPrecisionPadChange(enable)
             // Straight to the pad: the open panel would cover the cursor.
             if (enable) onCollapse()
+        }
+        PanelTile(Icons.Default.SportsEsports, stringResource(R.string.gamepad_title),
+            active = actions.gamepadMode == GamepadMode.UHID,
+            state = stringResource(actions.gamepadMode.label), enabled = enabled) {
+            onInteraction()
+            actions.onGamepadSettings()
         }
         InputLockTile(actions, onInteraction)
     }

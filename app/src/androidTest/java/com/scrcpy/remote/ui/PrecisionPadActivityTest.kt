@@ -51,12 +51,16 @@ class PrecisionPadActivityTest {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             instrumentation.uiAutomation.grantRuntimePermission(context.packageName, Manifest.permission.POST_NOTIFICATIONS)
         }
+        FullscreenEducation().use { education -> exercisePad(education) }
+    }
+
+    private fun exercisePad(education: FullscreenEducation) {
         ActivityScenario.launch<MirrorActivity>(MirrorActivity.newIntent(context, HOST, INVALID_PORT)).use { scenario ->
             lateinit var model: MirrorViewModel
             scenario.onActivity { model = ViewModelProvider(it)[MirrorViewModel::class.java] }
             try {
                 forceConnected(model)
-                val view = awaitMirror(scenario)
+                val view = awaitMirror(scenario, education)
                 main { assertFalse(view.precisionPad) }
 
                 openMoreControls()
@@ -105,7 +109,7 @@ class PrecisionPadActivityTest {
                 // The fixture has no real request to keep, so the new Activity dials the invalid
                 // endpoint again; a live session keeps its request and is not redialled.
                 forceConnected(model)
-                val recreated = awaitMirror(scenario)
+                val recreated = awaitMirror(scenario, education)
                 compose.onNodeWithTag("precision-pad-bar").assertIsDisplayed()
                 main { assertTrue("The mode survives recreation", recreated.precisionPad) }
 
@@ -135,21 +139,21 @@ class PrecisionPadActivityTest {
         }
     }
 
-    private fun awaitMirror(scenario: ActivityScenario<MirrorActivity>): ScrcpyMirrorView {
+    private fun awaitMirror(scenario: ActivityScenario<MirrorActivity>, education: FullscreenEducation): ScrcpyMirrorView {
         var activity: MirrorActivity? = null
         scenario.onActivity { activity = it }
-        awaitMain("The mirror view is on screen and focused", diagnostics = {
+        awaitMain("The mirror view is on screen", diagnostics = {
             val current = activity
             "activity=$current; state=${current?.lifecycle?.currentState}; finishing=${current?.isFinishing}; " +
                 "mirror=${current?.let { findMirror(it.window.decorView) }}; focus=${current?.hasWindowFocus()}; " +
                 "model=${current?.let { ViewModelProvider(it)[MirrorViewModel::class.java].state.value }}"
         }) {
             val current = activity
-            current != null && findMirror(current.window.decorView) != null && current.hasWindowFocus()
+            current != null && findMirror(current.window.decorView) != null
         }
         var view: ScrcpyMirrorView? = null
         main { view = findMirror(requireNotNull(activity).window.decorView) }
-        return requireNotNull(view)
+        return requireNotNull(view).also { education.awaitFocus(compose, it) }
     }
 
     private fun openMoreControls() {

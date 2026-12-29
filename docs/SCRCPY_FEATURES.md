@@ -34,7 +34,7 @@ its build and its documentation. See the [README](../README.md#bundled-server-an
 | Fix voice capture configuration having no effect (part of #6975, not listed separately) | Server, same file | **Inherited with 5.0.** With the voice-call rule now in effect, Android 13 refuses 5.0's playback capture when the sound also keeps playing on the device. The session explains the refusal and offers **Hear it here**; duplication requires Android 14 or newer. |
 | Use ANDROID_SERIAL in OTG mode (#7053) | Desktop OTG mode | **Desktop only.** The app has no OTG mode. |
 | Build Windows ARM64 releases (#6857) | Desktop packaging | **Desktop only.** |
-| Fix dropped keys in UHID for some keyboard layouts (#6983, #6990) | Desktop keyboard (SDL to UHID) | **Desktop only.** The app sends Android key codes with their meta state (`INJECT_KEYCODE`), not UHID reports. |
+| Fix dropped keys in UHID for some keyboard layouts (#6983, #6990) | Desktop keyboard (SDL to UHID) | **Desktop only.** Physical keyboards use Android key codes and their meta state (`INJECT_KEYCODE`). |
 | Fix AltGr forwarding on some layouts (#7050, #7051) | Desktop keyboard (SDL on X11 and Wayland) | **Desktop only.** Android reports AltGr as `KEYCODE_ALT_RIGHT` with its meta state, and the app forwards both unchanged. |
 | Fix --time-limit data race (#7029) | Desktop client | **Desktop only.** The app has no time limit. |
 | Fix --no-mipmaps | Desktop renderer | **Desktop only.** |
@@ -119,7 +119,7 @@ torch and zoom (`CAMERA_SET_TORCH`, `CAMERA_ZOOM_IN`, `CAMERA_ZOOM_OUT`: session
 | Microphone variants (`mic-unprocessed`, `mic-camcorder`, `mic-voice-recognition`, `mic-voice-communication`, `voice-performance`) and call sources (`voice-call`, `voice-call-uplink`, `voice-call-downlink`) | **Supported (since v3.1.0).** All 11 scrcpy 5.1 audio sources are selectable in settings, mid-session controls, and `scrcpy://` links; privileged call-audio refusals fall back to video-only mirroring with an explicit notice. |
 | `video_codec_options`, `audio_codec_options` | **Deferred.** Free-form encoder parameters can make a device's encoder fail in ways the app cannot explain, so raw server encoder options are not exposed. The options class keeps an unused video field. |
 | `vd_destroy_content`, `vd_system_decorations`, `vd_name` | **Defaults kept (`vdName` wired in `ScrcpyOptions`).** Apps on a virtual display close with it, the display shows system decorations, and virtual displays use the default `"scrcpy"` name unless overridden. |
-| UHID keyboard and gamepad input | **Deferred.** Only the message types exist; it needs HID descriptors and report mapping, and matters mainly for a physical keyboard attached to the controlling phone. |
+| UHID keyboard and direct USB accessory gamepad mode (AOA) | **Deferred.** Keyboards use Android key injection. AOA requires direct USB access to the target. |
 
 ## Feature area summary
 
@@ -131,7 +131,7 @@ torch and zoom (`CAMERA_SET_TORCH`, `CAMERA_ZOOM_IN`, `CAMERA_ZOOM_OUT`: session
 | Camera, torch and zoom, size, frame rate, high speed; displays and the adaptive desktop | Existing tools, audited above. Nothing was duplicated. |
 | Sound quality, screen off, keep awake and keep active, orientation, recording | Existing settings. Links now also reach sound quality, keep active and keeping sound on the device. |
 | Desktop hardware decoding, buffering, Windows ARM64 | Desktop only. |
-| Desktop keyboard and UHID changes | Desktop only; the app's key injection does not involve them. |
+| Gamepads | In 3.6.8, [Gamepad](../README.md#use-a-gamepad) selects Android keys, UHID or Off for a screen session. The client sends `UHID_CREATE`, `UHID_INPUT` and `UHID_DESTROY` over the existing control connection. No server option or new port is needed. Rumble is unsupported. |
 | Socket framing, metadata, cleanup and transport | Internal. |
 
 Session choices (the server, codecs, encoders, display and camera) last as long as the

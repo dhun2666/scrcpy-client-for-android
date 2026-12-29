@@ -206,12 +206,22 @@ class ScrcpyController(
     }
 
     /**
-     * Where [next], a finger's move, supersedes that finger's queued move, or -1.
+     * Index of a superseded touch or gamepad motion, or -1.
      *
      * Looks back only across other fingers' moves on the same picture: a finger going down or up,
      * a key, a resize or a flush barrier in between keeps everything before it as it was.
      */
     private fun supersededMove(next: ControlMessage): Int {
+        if (next is ControlMessage.UhidInput && next.motionOnly) {
+            // Multiple sticks may update alternately. Never cross a button, hat, trigger or flush.
+            for (index in queue.indices.reversed()) {
+                val slot = queue[index]
+                val queued = slot.message
+                if (slot.generation != generation || queued !is ControlMessage.UhidInput || !queued.motionOnly) break
+                if (next.id == queued.id) return index
+            }
+            return -1
+        }
         if (next !is ControlMessage.InjectTouchEvent || next.action != MOTION_ACTION_MOVE) return -1
         for (index in queue.indices.reversed()) {
             val slot = queue[index]

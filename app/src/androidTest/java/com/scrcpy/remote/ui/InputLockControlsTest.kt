@@ -114,7 +114,8 @@ class InputLockControlsTest {
             R.string.control_notifications, R.string.control_quick_settings, R.string.control_collapse_panels,
             R.string.control_apps, R.string.control_rotate, R.string.control_power,
             R.string.control_device_screen_off, R.string.control_volume_up, R.string.control_volume_down,
-            R.string.control_keyboard, R.string.control_copy, R.string.control_cut, R.string.control_paste)
+            R.string.control_keyboard, R.string.control_copy, R.string.control_cut, R.string.control_paste,
+            R.string.gamepad_title)
         blocked.forEach { id ->
             val node = compose.onNodeWithContentDescription(text(id))
             if (id !in listOf(R.string.control_back, R.string.control_home, R.string.control_recents)) {
@@ -165,6 +166,7 @@ class InputLockControlsTest {
     @Test fun cameraControlsHonorTheSameLockWhileNativePipAndRecordingStayAvailable() {
         render(actions().copy(inputLocked = true, cameraSession = true, onCameraPip = {}))
         showTools()
+        compose.onNodeWithContentDescription(text(R.string.gamepad_title)).assertDoesNotExist()
         listOf(R.string.camera_torch_on, R.string.camera_zoom_in, R.string.camera_zoom_out).forEach { id ->
             compose.onNodeWithContentDescription(text(id)).performScrollTo().assertIsNotEnabled()
         }

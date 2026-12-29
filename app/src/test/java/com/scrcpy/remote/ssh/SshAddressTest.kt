@@ -1,5 +1,6 @@
 package com.scrcpy.remote.ssh
 
+import com.scrcpy.remote.adb.parsePort
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -25,12 +26,12 @@ class SshAddressTest {
 
     @Test fun checksEveryPortCharacterWithoutTruncation() {
         for (bad in listOf("", "0", "00000", "65536", "222222", "000022", "2x2", "+22", " 22", "２２")) {
-            assertNull(bad, sshPort(bad))
+            assertNull(bad, parsePort(bad))
             assertNull(bad, SshAddress.parse("host:$bad"))
         }
-        assertEquals(1, sshPort("1"))
-        assertEquals(22, sshPort("00022"))
-        assertEquals(65535, sshPort("65535"))
+        assertEquals(1, parsePort("1"))
+        assertEquals(22, parsePort("00022"))
+        assertEquals(65535, parsePort("65535"))
     }
 
     @Test fun rejectsCredentialsAndMalformedInput() {

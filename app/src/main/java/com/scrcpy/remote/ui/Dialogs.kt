@@ -74,6 +74,9 @@ import com.scrcpy.remote.data.StreamingPreset
 import com.scrcpy.remote.data.PlaybackSyncMode
 import com.scrcpy.remote.data.SavedDevice
 import com.scrcpy.remote.data.SettingsCodec
+import com.scrcpy.remote.adb.HostPort
+import com.scrcpy.remote.adb.parsePort
+import com.scrcpy.remote.adb.validPairingCode
 import com.scrcpy.remote.data.SettingsValidation
 import com.scrcpy.remote.data.VirtualDisplaySpec
 import com.scrcpy.remote.scrcpy.AppPackage
@@ -194,9 +197,10 @@ fun DeviceEditorDialog(
     var avatarIcon by rememberSaveable { mutableStateOf(device?.avatarIcon) }
     var lookExpanded by rememberSaveable { mutableStateOf(false) }
 
-    val portValue = port.toIntOrNull()
+    val combined = remember(host) { HostPort.parse(host) }
+    val portValue = parsePort(port)
     val validHost = SettingsValidation.endpointError(host, 5555) == null
-    val validPort = portValue != null && portValue in 1..65535
+    val validPort = portValue != null
     val nameTooLong = name.ifBlank { host }.length !in 1..100
     val nameSpoofing = com.scrcpy.remote.data.DeviceNameRules.hasInvisibleOrSpoofing(name)
     val validName = !nameTooLong && !nameSpoofing
@@ -222,7 +226,7 @@ fun DeviceEditorDialog(
                     }
                 }
                 val nameError = !validName && (name.isNotEmpty() || host.isNotEmpty())
-                val hostError = host.isNotEmpty() && !validHost
+                val hostError = host.isNotEmpty() && !validHost && combined == null
                 val portError = port.isNotEmpty() && !validPort
                 // A field reserves a line under itself only for something to say there. An empty
                 // line kept for an error that was not there spread three fields over most of
@@ -244,7 +248,6 @@ fun DeviceEditorDialog(
                     onValueChange = { if (!saving) host = it.trim() },
                     enabled = !saving,
                     label = { Text(stringResource(R.string.field_ip_address)) },
-                    placeholder = { Text("192.168.1.20") },
                     isError = hostError,
                     supportingText = {
                         Text(stringResource(if (hostError) R.string.ui_host_error else R.string.field_ip_help))
@@ -255,7 +258,7 @@ fun DeviceEditorDialog(
                 )
                 OutlinedTextField(
                     value = port,
-                    onValueChange = { if (!saving) port = asciiDigitsOnly(it, 5) },
+                    onValueChange = { if (!saving) port = it },
                     enabled = !saving,
                     label = { Text(stringResource(R.string.field_port)) },
                     isError = portError,
@@ -282,26 +285,35 @@ fun DeviceEditorDialog(
         },
         confirmButton = {
             Button(
-                enabled = isValid && !saving,
+                enabled = (combined != null || isValid) && !saving,
                 onClick = {
-                    if (!saving) onSave(
+                    if (!saving && combined != null) {
+                        host = combined.host
+                        port = combined.port.toString()
+                    } else if (!saving && isValid) onSave(
                         device?.copy(
                             name = name.ifBlank { host },
                             host = host,
-                            port = portValue ?: 5555,
+                            port = portValue,
                             avatarColor = avatarColor,
                             avatarIcon = avatarIcon,
                         ) ?: SavedDevice(
                             id = draftId,
                             name = name.ifBlank { host },
                             host = host,
-                            port = portValue ?: 5555,
+                            port = portValue,
                             avatarColor = avatarColor,
                             avatarIcon = avatarIcon,
                         ),
                     )
                 },
-            ) { Text(stringResource(if (saving) R.string.settings_saving else R.string.save)) }
+            ) {
+                Text(stringResource(when {
+                    saving -> R.string.settings_saving
+                    combined != null -> R.string.fill_host_port
+                    else -> R.string.save
+                }))
+            }
         },
         dismissButton = {
             TextButton(enabled = !saving, onClick = { if (!saving) onDismiss() }) {
@@ -310,10 +322,6 @@ fun DeviceEditorDialog(
         },
     )
 }
-
-/** Keeps only ASCII 0-9, at most [max] of them: the pairing endpoint rejects other Unicode digits. */
-internal fun asciiDigitsOnly(value: String, max: Int = Int.MAX_VALUE): String =
-    value.filter { it in '0'..'9' }.take(max)
 
 @Composable
 fun PairDialog(
@@ -331,10 +339,13 @@ fun PairDialog(
     var code by remember { mutableStateOf("") }
 
     val pairingBusy = state is PairingState.Pairing
-    val portValue = port.toIntOrNull()
+    val combined = remember(host) { HostPort.parse(host) }
+    val portValue = parsePort(port)
     val validHost = SettingsValidation.endpointError(host, 5555) == null
-    val validPort = portValue != null && portValue in 1..65535
-    val isValid = validHost && validPort && code.length == 6
+    val validPort = portValue != null
+    val validCode = validPairingCode(code)
+    val codeError = code.length > 6 || code.any { it !in '0'..'9' }
+    val isValid = validHost && validPort && validCode
 
     LaunchedEffect(qrMode) {
         if (qrMode && onStartQrPairing != null &&
@@ -415,7 +426,7 @@ fun PairDialog(
                     }
                 } else {
                     InformationCard(stringResource(R.string.pair_help))
-                    val hostError = host.isNotEmpty() && !validHost
+                    val hostError = host.isNotEmpty() && !validHost && combined == null
                     val portError = port.isNotEmpty() && !validPort
                     // As in the device editor: a line under a field only when there is an error to show.
                     OutlinedTextField(
@@ -433,7 +444,7 @@ fun PairDialog(
                     )
                     OutlinedTextField(
                         value = port,
-                        onValueChange = { if (!pairingBusy) port = asciiDigitsOnly(it, 5) },
+                        onValueChange = { if (!pairingBusy) port = it },
                         enabled = !pairingBusy,
                         label = { Text(stringResource(R.string.field_pairing_port)) },
                         isError = portError,
@@ -446,9 +457,13 @@ fun PairDialog(
                     )
                     OutlinedTextField(
                         value = code,
-                        onValueChange = { if (!pairingBusy) code = asciiDigitsOnly(it, 6) },
+                        onValueChange = { if (!pairingBusy) code = it },
                         enabled = !pairingBusy,
                         label = { Text(stringResource(R.string.field_pairing_code)) },
+                        isError = codeError,
+                        supportingText = if (codeError) {
+                            { Text(stringResource(R.string.pair_code_six_digits)) }
+                        } else null,
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
                         modifier = Modifier.fillMaxWidth(),
@@ -498,9 +513,15 @@ fun PairDialog(
                 ) { Text(stringResource(R.string.pair_qr_refresh)) }
 
                 !qrMode -> Button(
-                    enabled = isValid && (state is PairingState.Idle || state is PairingState.Failure),
-                    onClick = { onPair(host, portValue ?: 0, code) },
-                ) { Text(stringResource(R.string.pair)) }
+                    enabled = (combined != null || isValid) &&
+                        (state is PairingState.Idle || state is PairingState.Failure),
+                    onClick = {
+                        if (combined != null) {
+                            host = combined.host
+                            port = combined.port.toString()
+                        } else if (isValid) onPair(host, portValue, code)
+                    },
+                ) { Text(stringResource(if (combined != null) R.string.fill_host_port else R.string.pair)) }
             }
         },
         dismissButton = {

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gamepad_title">Gamepad</string>
+    <string name="gamepad_heading">Gamepad input</string>
+    <string name="gamepad_help">Connect a controller to this phone or tablet. Choose how it works for this session.</string>
+    <string name="gamepad_keys">Send as keys</string>
+    <string name="gamepad_keys_detail">Send button presses as Android keys. This is the default.</string>
+    <string name="gamepad_uhid">Virtual gamepad (UHID)</string>
+    <string name="gamepad_uhid_detail">Send buttons, sticks, triggers and the D-pad. If the other device lacks UHID support, use Send as keys.</string>
+    <string name="gamepad_off">Off</string>
+    <string name="gamepad_off_detail">Keep gamepad input on this device.</string>
+</resources>

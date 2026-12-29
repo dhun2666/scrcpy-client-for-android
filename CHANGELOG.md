@@ -1,5 +1,16 @@
 # Changelog
 
+## 3.6.8
+
+### Added
+- Choose **More controls → Input → Gamepad** during screen mirroring. Send buttons as keys, use virtual gamepads (UHID) for analog controls, or turn off gamepad forwarding. The default stays **Send as keys**.
+- Paste a combined address and port in **Add device** or **Pair new device**, then tap **Fill address and port** to review both fields. Bracketed IPv6 addresses work too.
+
+### Fixed
+- Device and wireless pairing forms keep invalid ports visible for correction. A long or malformed port can no longer silently select another port.
+- Manual pairing rejects malformed and overlong codes. Six-digit codes keep leading zeros.
+- The keyboard Back and precision pad regression tests wait for the mirror to regain focus after Android’s fullscreen hint.
+
 ## 3.6.7
 
 ### Fixed
