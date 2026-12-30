@@ -1,14 +1,23 @@
 # Scrcpy Android
 
-Mirror and control one Android device from another over Wi-Fi or through a computer connected to the target by USB. Stream video and audio, send files, and manage apps from your phone or tablet.
+Mirror and control one Android device from another. Install Scrcpy Android on the **controller**, the phone or tablet you hold. The **target** is the Android device whose screen you want to see.
 
 **[Download the v3.6.5 APK](https://github.com/dhun2666/scrcpy-client-for-android/releases/download/v3.6.5/scrcpy-client-for-android-v3.6.5-universal.apk)** · [SHA-256 checksum](https://github.com/dhun2666/scrcpy-client-for-android/releases/download/v3.6.5/scrcpy-client-for-android-v3.6.5-universal.apk.sha256) · [Release notes](https://github.com/dhun2666/scrcpy-client-for-android/releases/tag/v3.6.5)
 
-Install this universal APK (version code 93) on the **controller** running Android 8.0 or later. This optimized sideload build uses the same development key as the public 3.6.2 APK and the 3.6.4 SSH preview. Install it over either version to keep your saved devices and settings.
+Install the universal APK on a controller running Android 8.0 or later. It uses the same development signing key as the public 3.6.2 APK and the 3.6.4 SSH preview, so you can update either installation in place.
 
-**[3.6.10 preview](CHANGELOG.md#3610)** · Build this branch (build 98) to [filter saved devices and find a profile from a connection link](#find-a-saved-device), [mirror over SSH](#mirror-a-usb-device-through-a-mac-mini-over-ssh) or [use a gamepad](#use-a-gamepad). The download above is 3.6.5.
+| Version | What you can use | How to get it |
+| --- | --- | --- |
+| **3.6.5** · build 93 | Wireless debugging and USB mirroring through an SSH host | Install the APK above |
+| **3.6.10** · build 98 | Also includes [saved-device filters](#find-a-saved-device), [saved SSH computers and live USB search](#ssh-picker-tools), and [virtual gamepads](#use-a-gamepad) | [Build from `main`](#build-variants) · [Changelog](CHANGELOG.md#3610) |
 
-[Connect a device](#connecting-to-a-device) · [Choose a preset](#choosing-a-preset) · [Troubleshoot](#troubleshooting) · [Documentation](#documentation) · [License](LICENSE)
+## Quick start
+
+- **Both devices are on Wi-Fi.** On an Android 11+ target, enable **Wireless debugging**. Tap **Pair new device** on the controller and [pair by QR code or six-digit code](#android-11-wireless-debugging-recommended-encrypted). Save the connection port shown on the main Wireless debugging screen. The temporary pairing port expires.
+- **The target is plugged into a Mac mini or PC.** On the controller, tap **Add device → Connect via SSH**. [Verify the computer and select a USB device](#mirror-a-usb-device-through-a-mac-mini-over-ssh). The target can keep wireless debugging off.
+- **The target runs Android 8–10.** Follow the [legacy ADB instructions](#legacy-adb-over-tcp-port-5555) on a trusted private network.
+
+[Find a saved device](#find-a-saved-device) · [Choose a preset](#choosing-a-preset) · [Troubleshoot](#troubleshooting) · [Documentation](#documentation) · [License](LICENSE)
 
 > Scrcpy Android is an independent open-source client for [scrcpy](https://github.com/Genymobile/scrcpy). It is not affiliated with, endorsed by, or sponsored by Genymobile, Romain Vimont, or Google LLC. Android is a trademark of Google LLC.
 
@@ -71,11 +80,20 @@ Only connect to devices you own or are explicitly authorized to control on a tru
 
 ### Find a saved device
 
-In the 3.6.10 preview, tap the filter beside **Search devices** and choose **Favorites**, **Custom settings** or **Global settings**. Custom settings lists profiles with their own mirroring settings. Global settings lists profiles that inherit the defaults. The count updates as you type. Tap the selected group to remove the filter and keep your search.
+In **3.6.10**, tap the filter beside **Search devices**. The number beside the selected group shows how many profiles match your search. Tap the group to clear the filter and keep your search text.
 
-Search by name, host or address, or paste a `scrcpy://` link into the search field. A link finds every saved profile for its host and port. Searching stays local and ignores the link’s label and session options. Tap **Connect** to use a saved profile.
+| Filter | Profiles shown |
+| --- | --- |
+| **All devices** | Every matching profile, with favorites first |
+| **Favorites** | Devices you starred |
+| **Custom settings** | Devices with their own mirroring settings |
+| **Global settings** | Devices that inherit the app defaults |
 
-After a successful save, the list shows the saved profile and keeps any search or filter that still matches it.
+Search by name, host or part of an address. For example, type `:431` to find ports that start with those digits. Expanded and compressed IPv6 addresses match, as do accented names saved in different Unicode forms.
+
+**Find a profile from a link.** Paste `scrcpy://192.168.1.20:5555` into **Search devices**. If you saved two profiles for that address and port, both appear under **All devices**. The lookup runs locally and ignores the link’s label and session options. Tap **Connect** on the profile you want.
+
+After you add, rename or duplicate a device, the list scrolls to the saved profile. It keeps the search and filter whenever they still match. Both also survive screen rotation.
 
 ### Mirror a USB device through a Mac mini over SSH
 
@@ -85,21 +103,22 @@ Use this when the Android device stays plugged into a computer. The controller n
 2. Open **System Settings → General → Sharing → [Remote Login](https://support.apple.com/guide/mac-help/allow-a-remote-computer-to-access-your-mac-mchlp1066/mac)**. Allow the account you intend to use. SSH must permit local TCP forwarding to `127.0.0.1:5037` on the Mac. Keep ADB on that loopback address and leave port 5037 closed to the network.
 3. On the controller, open **Add device → Connect via SSH**. Enter the Mac’s IP address or hostname, its SSH port (usually 22) and your Mac account’s short name. Tap **Check host key**.
 4. Compare the full SHA-256 fingerprint with the corresponding host public key on the Mac. For Ed25519, run `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`. For ECDSA or RSA, use the matching `ssh_host_ecdsa_key.pub` or `ssh_host_rsa_key.pub` file. Tap **Trust this key** only if the fingerprints match.
-5. Enter your account password or choose an SSH private key and its passphrase. Tap **Find USB devices** and select the model and serial to mirror. If the device is awaiting approval, unlock it and approve USB debugging. Tap **Refresh** on 3.6.5 or when using an older ADB server.
+5. Enter your account password or choose an SSH private key and its passphrase. Tap **Find USB devices** and select the model and serial to mirror. If the device is awaiting approval, unlock it and approve USB debugging. If the list does not update, tap **Refresh**.
 
-**In the 3.6.10 preview**, the address field starts empty. Paste `user@host:2222`, `host:2222` or `ssh://user@[2001:db8::1]:2222` and tap **Fill SSH details**. Review the fields, then tap **Check host key**. Omitted usernames and ports keep their current values. Enter passwords only on the sign-in screen. **Clear form** resets the address, username and port without deleting saved computers or trusted keys.
+#### SSH picker tools
 
-The **Live USB list** updates as devices connect, disconnect or receive approval. When several devices are connected, search by model or serial. Choose **Ready only** to show devices you can mirror. The number counts ready devices matching your search. Both filters stay active through refreshes and cable changes. Turn the filter off to see which devices need approval. Devices sharing a serial remain unavailable until only one is connected.
+These controls are available in **3.6.10**. On **3.6.5**, enter the connection fields separately and tap **Refresh** after plugging in or approving a device.
 
-To reuse an SSH connection in the preview, tap **Save this computer** in the USB picker. You can save up to eight address, port and username combinations. Next time, open **Connect via SSH → Saved computers**, select an entry, check the host key and sign in. To remove an entry, tap its trash icon and confirm. Saved computers stay on this controller and are excluded from device profile exports.
+- **Fill SSH details** splits `user@host:2222`, `host:2222` or `ssh://user@[2001:db8::1]:2222` into fields for review. Omitted usernames and ports keep their current values. Enter passwords only on the sign-in screen. **Clear form** resets the fields and keeps saved computers and trusted keys.
+- **Save this computer** in the USB picker stores up to eight combinations of address, port and username on this controller. Open **Connect via SSH → Saved computers** to reuse one. You still check the host key and sign in. Profile exports exclude SSH accounts.
+- **Nicknames** help distinguish accounts. Tap the pencil beside an entry, enter a name such as **Studio Mac**, then tap **Save**. Save a blank nickname to remove it. Search multiple accounts by nickname, host, port or username. The trash icon removes the saved entry after confirmation and keeps the trusted host key.
+- **Live USB list** updates as devices connect, disconnect or receive approval. With multiple devices, search by model or serial and choose **Ready only**. Its count tracks matching devices you can mirror. Filters survive refreshes and cable changes. Turn **Ready only** off to see devices awaiting approval. Duplicate serials stay unavailable until only one remains.
 
-Tap the pencil beside a saved account to give it a nickname, such as **Studio Mac**. Save a blank nickname to remove it. With multiple accounts, search by nickname, host, port or username. The actual account and address stay visible, and changing a nickname leaves the trusted host key untouched.
-
-The live picker closes its connection when you dismiss it or move the app to the background. If you return to the sign-in screen, enter your credentials again.
+The USB picker closes its connection when you dismiss it or move the app to the background. If you return to the sign-in screen, enter your credentials again.
 
 Use a computer you trust. It can access the mirrored data and control the target through ADB. The app remembers the host fingerprint for this address and port. Sign-in credentials stay in memory for the session. A changed key blocks sign-in. Verify the change independently before using **Forget this host key** on the connection form.
 
-On reconnect, the app looks for the same USB serial and stops if that choice is ambiguous. If the list is empty, check the cable and update Platform Tools. Older ADB servers must include a `usb:` path and a transport ID in their device listing. This mode also works with other SSH hosts running a compatible local ADB server.
+On reconnect, the app looks for the same USB serial and stops if that choice is ambiguous. Older ADB servers must include a `usb:` path and a transport ID in their device listing. This mode also works with other SSH hosts running a compatible local ADB server.
 
 ### Android 11+ Wireless Debugging (Recommended, Encrypted)
 
@@ -128,6 +147,8 @@ The target must support UHID for virtual controllers. If a game does not recogni
 
 ### Troubleshooting
 
+- **A saved device is missing.** In 3.6.10, select **All devices** and clear the search field. For a pasted link, check both the host and port. A link without a port uses `5555`.
+- **A USB device is missing.** On 3.6.10, clear USB search and turn off **Ready only**. On the computer, run `adb devices -l` and check that the target has status `device`. Unlock the target to approve debugging if prompted.
 - **Pairing succeeds but connection fails.** Compare the saved port with **IP address & port** on the target’s main **Wireless debugging** screen. The temporary pairing port expires.
 - **A connection drops.** Run **Check connection** and follow the advice for the first failed step. Use **Copy diagnostic details** to include that step in a report.
 - **The screen stays black.** Unlock the target and try H.264 with **Most responsive**. If only one app is blank, it may block screen capture.
@@ -151,7 +172,9 @@ Connect to `<device-ip>:5555` and accept the **Allow USB debugging** prompt on t
 
 ### Connection Links (`scrcpy://`)
 
-`scrcpy://` links open directly into a confirmation dialog before connecting, never modifying stored device profiles:
+Opening a `scrcpy://` link in Android shows a confirmation dialog. Review the destination and any session options before connecting. Saved profiles stay unchanged.
+
+In 3.6.10 you can also [paste the link into search](#find-a-saved-device) to find matching profiles without starting a connection.
 
 ```text
 scrcpy://192.168.1.20:5555
@@ -192,6 +215,7 @@ app/src/main/java/com/scrcpy/remote/
 ├── adb/        # ADB/TLS connection management, sync: file push, mDNS port discovery, RSA/X.509 identity
 ├── data/       # Saved devices, per-device & global settings codecs, versioned backups, rollback snapshots
 ├── scrcpy/     # scrcpy 5.1 options, stream framing, control/device messages, app/camera/display/encoder parsers
+├── ssh/        # SSH host verification, saved computers, USB discovery and ADB forwarding
 ├── session/    # MirrorViewModel, MediaCodec video/audio pumps, PCM playback, MP4 muxer, APK/bundle installer
 └── ui/         # Jetpack Compose screens, floating controls, precision pad, live keyboard, legal & diagnostic views
 
@@ -239,7 +263,9 @@ On Windows PowerShell:
 
 ### Build Variants
 
-To try the changes on `main`, build `localRelease` with the commands above. Android requires matching signing keys for an in-place update. If your debug key differs from the one used for the public APK, use a separate test device or emulator to keep your existing installation intact.
+For the **3.6.10** preview, follow the [prerequisites](#prerequisites) and run `./gradlew :app:assembleLocalRelease -PabiSplits=false` from the repository root. On Windows, use `.\gradlew.bat :app:assembleLocalRelease -PabiSplits=false`. The universal APK is at `app/build/outputs/apk/localRelease/app-localRelease.apk`.
+
+**Upgrading an existing installation** requires a matching signing key. A local build uses your own debug key. If it differs from the public APK’s key, use a separate device or emulator to keep your existing installation intact.
 
 - **`debug`** (`app/build/outputs/apk/debug/app-debug.apk`): Universal debuggable APK signed with the local Android debug keystore.
 - **`localRelease`** (`app/build/outputs/apk/localRelease/app-localRelease.apk`): R8-minified, resource-shrunk sideload APK signed with the local debug keystore for testing optimized builds without production signing keys.
@@ -279,6 +305,7 @@ For emulator tests and upgrade checks on API 26 and 36, open **Actions → build
 
 ## Privacy & Open-Source Licenses
 
-- **Zero Telemetry:** Scrcpy Android has no user accounts, analytics, crash-reporting SDKs, or ad networks. All screen, audio, input, clipboard, and file traffic flows directly between your controller device and the target device over your local connection.
+The app has no analytics, crash-reporting SDKs or ad networks. Wi-Fi sessions connect the controller directly to the target. In USB mode, the [SSH host](#mirror-a-usb-device-through-a-mac-mini-over-ssh) relays the session and can access screen, audio, controls and files. Use a computer you trust. See the [privacy policy](app/src/main/assets/legal/privacy-policy.md) for details.
+
 - **Project License:** Original code in this repository is licensed under the [Apache License 2.0](LICENSE).
 - **Third-Party Components:** Every bundled and runtime dependency is permissively licensed (`Apache-2.0`, `MIT`, `BSD-3-Clause`) and listed both in-app (**Settings -> App info -> Open-source licenses**) and in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
