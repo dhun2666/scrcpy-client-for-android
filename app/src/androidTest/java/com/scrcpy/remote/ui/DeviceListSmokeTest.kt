@@ -82,6 +82,55 @@ class DeviceListSmokeTest {
     }
 
     @Test
+    fun filtersSurviveRecreationAndClearingOneKeepsTheSearch() {
+        val first = addTestDevice(favorite = true)
+        val second = addTestDevice()
+        compose.runOnIdle {
+            assertTrue(repository.saveDeviceSettings(second.id, null, DeviceMirroringSettings(maxFps = 30)))
+        }
+        fun choose(filter: DeviceFilter) {
+            compose.onNodeWithContentDescription(text(R.string.device_filter_open)).performClick()
+            compose.onNodeWithTag("device-filter-${filter.name}").performClick()
+        }
+        filterTo("scrcpy://127.0.0.1:5555")
+        choose(DeviceFilter.FAVORITES)
+        compose.activityRule.scenario.recreate()
+        val firstCard = compose.onNodeWithTag("device-card:${first.id}")
+        val secondCard = compose.onNodeWithTag("device-card:${second.id}")
+        firstCard.assertIsDisplayed()
+        secondCard.assertDoesNotExist()
+        choose(DeviceFilter.CUSTOM)
+        secondCard.assertIsDisplayed()
+        firstCard.assertDoesNotExist()
+        choose(DeviceFilter.GLOBAL)
+        firstCard.assertIsDisplayed()
+        secondCard.assertDoesNotExist()
+        filterTo(second.name)
+        compose.onNodeWithText(text(R.string.device_filter_empty)).assertIsDisplayed()
+        compose.onNodeWithText(text(R.string.device_filter_all)).performClick()
+        secondCard.assertIsDisplayed()
+        firstCard.assertDoesNotExist()
+        compose.onNodeWithContentDescription(text(R.string.device_list_clear_search)).assertIsDisplayed()
+    }
+
+    @Test
+    fun renamingTheOnlyMatchRevealsTheSavedDevice() {
+        val device = addTestDevice()
+        filterTo(device.name)
+        compose.onNodeWithContentDescription(text(R.string.device_filter_open)).performClick()
+        compose.onNodeWithTag("device-filter-GLOBAL").performClick()
+        openActions(device)
+        compose.onNodeWithText(text(R.string.edit)).performClick()
+        val newName = "Renamed ${UUID.randomUUID()}"
+        compose.onNodeWithText(text(R.string.field_name_optional)).performTextReplacement(newName)
+        compose.onNodeWithText(text(R.string.save)).performClick()
+        awaitSaved { repository.devices.value.any { it.id == device.id && it.name == newName } }
+        compose.onNodeWithTag("device-card:${device.id}").assertIsDisplayed()
+        compose.onNodeWithContentDescription(text(R.string.device_filter_clear)).assertExists()
+        compose.onNodeWithContentDescription(text(R.string.device_list_clear_search)).assertDoesNotExist()
+    }
+
+    @Test
     fun editingKeepsFavoritesAndBothOrientationCalibrations() {
         val device = addTestDevice(
             favorite = true,
@@ -95,6 +144,7 @@ class DeviceListSmokeTest {
         compose.onNodeWithText(text(R.string.field_name_optional)).performTextReplacement(editedName)
         compose.onNodeWithText(text(R.string.save)).performClick()
         awaitSaved { repository.devices.value.single { it.id == device.id }.name == editedName }
+        compose.onNodeWithContentDescription(text(R.string.device_list_clear_search)).assertIsDisplayed()
         compose.runOnIdle {
             assertEquals(device.copy(name = editedName), repository.devices.value.single { it.id == device.id })
         }

@@ -1,5 +1,15 @@
 # Changelog
 
+## 3.6.10
+
+### Added
+- Filter saved devices by favorites, custom mirroring settings or global settings. The selected group shows the matching count and survives rotation.
+- Paste a scrcpy connection link into search to find saved profiles for that host and port. Searching never starts a session or applies link options.
+
+### Fixed
+- Saving, renaming or duplicating a device now reveals the saved profile even if its old name was the only search match. Searches and filters that still match stay active.
+- Device search recognizes equivalent IPv6 spellings, IPv4-mapped addresses and equivalent Unicode spellings of names. Partial address and port searches still work.
+
 ## 3.6.9
 
 ### Added
