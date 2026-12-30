@@ -108,8 +108,8 @@ android {
         applicationId = "com.scrcpy.remote"
         minSdk = 26
         targetSdk = 36
-        versionCode = 97
-        versionName = "3.6.9"
+        versionCode = 98
+        versionName = "3.6.10"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "PUBLISHER_NAME", buildConfigString(publisherName))
         buildConfigField("String", "PUBLISHER_EMAIL", buildConfigString(publisherEmail))

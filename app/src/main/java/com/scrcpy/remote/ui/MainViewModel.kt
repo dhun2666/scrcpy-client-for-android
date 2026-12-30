@@ -82,6 +82,7 @@ data class MainMutationState(
     val busy: Boolean = false,
     val success: Boolean? = null,
     val error: String? = null,
+    val savedDeviceId: String? = null,
 )
 
 /** A device just removed, with its place in the saved order, while it can still be put back. */
@@ -263,10 +264,10 @@ class MainViewModel @JvmOverloads constructor(
         _shareIngest.value = null
     }
 
-    fun saveDevice(device: SavedDevice) = mutate(MainMutationAction.SAVE_DEVICE) { saveDevice(device) }
+    fun saveDevice(device: SavedDevice) = mutate(MainMutationAction.SAVE_DEVICE, device.id) { saveDevice(device) }
 
     fun editDevice(baseline: SavedDevice, edited: SavedDevice) =
-        mutate(MainMutationAction.SAVE_DEVICE) { editDevice(baseline, edited) }
+        mutate(MainMutationAction.SAVE_DEVICE, baseline.id) { editDevice(baseline, edited) }
 
     private val _recentlyRemoved = MutableStateFlow<RemovedDevice?>(null)
     private var removalSerial = 0L
@@ -340,7 +341,7 @@ class MainViewModel @JvmOverloads constructor(
         id: String,
         baseline: DeviceMirroringSettings?,
         edited: DeviceMirroringSettings?,
-    ) = mutate(MainMutationAction.DEVICE_SETTINGS) { saveDeviceSettings(id, baseline, edited) }
+    ) = mutate(MainMutationAction.DEVICE_SETTINGS, id) { saveDeviceSettings(id, baseline, edited) }
 
     fun updateSettings(baseline: MirrorSettings, edited: MirrorSettings) =
         mutate(MainMutationAction.DEFAULTS) { mergeSettings(baseline, edited) }
@@ -350,12 +351,13 @@ class MainViewModel @JvmOverloads constructor(
 
     fun consumeMutation(requestId: Long) {
         if (_mutation.value.requestId == requestId && !_mutation.value.busy) {
-            _mutation.value = _mutation.value.copy(action = null, success = null, error = null)
+            _mutation.value = _mutation.value.copy(action = null, success = null, error = null, savedDeviceId = null)
         }
     }
 
     private fun mutate(
         action: MainMutationAction,
+        savedDeviceId: String? = null,
         onSuccess: () -> Unit = {},
         operation: DeviceRepository.() -> Boolean,
     ) {
@@ -367,6 +369,7 @@ class MainViewModel @JvmOverloads constructor(
                 val success = repository.mutate(operation)
                 if (success) onSuccess()
                 _mutation.value = request.copy(busy = false, success = success,
+                    savedDeviceId = savedDeviceId.takeIf { success },
                     error = if (success) null else getApplication<Application>().getString(R.string.storage_save_failed))
             } catch (error: CancellationException) {
                 throw error

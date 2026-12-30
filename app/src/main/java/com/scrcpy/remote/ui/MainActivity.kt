@@ -38,6 +38,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.rememberScrollState
@@ -57,6 +58,8 @@ import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.FileCopy
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.NetworkCheck
+import androidx.compose.material.icons.filled.FilterList
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.AddToHomeScreen
@@ -81,6 +84,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconToggleButton
+import androidx.compose.material3.InputChip
 import androidx.compose.material3.LargeTopAppBar
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -132,6 +136,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
@@ -946,6 +951,11 @@ private fun MainScreen(
     var historyDeviceId by rememberSaveable { mutableStateOf<String?>(null) }
     val connectionHistory by viewModel.connectionHistory.collectAsState()
     var searchQuery by rememberSaveable { mutableStateOf("") }
+    var deviceFilter by rememberSaveable { mutableStateOf(DeviceFilter.ALL) }
+    var revealId by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(devices.isEmpty()) {
+        if (devices.isEmpty()) deviceFilter = DeviceFilter.ALL
+    }
     var pairingHelpExpanded by rememberSaveable { mutableStateOf(false) }
     var showTools by remember { mutableStateOf(false) }
     var confirmExport by rememberSaveable { mutableStateOf(false) }
@@ -955,6 +965,15 @@ private fun MainScreen(
         if (mutation.success != null) {
             if (mutation.success == true) {
                 if (mutation.action != MainMutationAction.FAVORITE) focusManager.clearFocus()
+                // Read the committed profile, including changes merged while the editor was open.
+                // Clear only constraints that would hide the result of this successful save.
+                mutation.savedDeviceId?.let { id ->
+                    viewModel.devices.value.firstOrNull { it.id == id }?.let { saved ->
+                        if (!DeviceSearch(searchQuery).matches(saved)) searchQuery = ""
+                        if (!deviceFilter.includes(saved)) deviceFilter = DeviceFilter.ALL
+                        revealId = id
+                    }
+                }
                 when (mutation.action) {
                     MainMutationAction.SAVE_DEVICE -> {
                         showDeviceDialog = false
@@ -1108,6 +1127,10 @@ private fun MainScreen(
             devices = devices,
             searchQuery = searchQuery,
             onSearchQueryChange = { searchQuery = it },
+            filter = deviceFilter,
+            onFilterChange = { deviceFilter = it },
+            revealId = revealId,
+            onRevealed = { revealId = null },
             pairingHelpExpanded = pairingHelpExpanded,
             onPairingHelpExpandedChange = { pairingHelpExpanded = it },
             contentPadding = PaddingValues(0.dp),
@@ -1359,13 +1382,30 @@ internal fun DeviceList(
     removalBusy: Boolean = false,
     onConnectionHistory: (SavedDevice) -> Unit = {},
     onCheckConnection: (SavedDevice) -> Unit = {},
+    filter: DeviceFilter = DeviceFilter.ALL,
+    onFilterChange: (DeviceFilter) -> Unit = {},
+    revealId: String? = null,
+    onRevealed: () -> Unit = {},
 ) {
-    val visible = remember(devices, searchQuery) { visibleDevices(devices, searchQuery) }
+    val visible = remember(devices, searchQuery, filter) { visibleDevices(devices, searchQuery, filter) }
+    val listState = rememberLazyListState()
+    val filtered = filter != DeviceFilter.ALL
+    val hasHeading = filtered || searchQuery.isNotBlank()
+    LaunchedEffect(revealId, visible, hasHeading) {
+        if (revealId != null) {
+            val index = visible.indexOfFirst { it.id == revealId }
+            // The search box and optional heading precede the saved profiles.
+            val headerCount = if (hasHeading) 2 else 1
+            if (index >= 0) listState.scrollToItem(if (index == 0) 0 else index + headerCount)
+            onRevealed()
+        }
+    }
     // From the whole list in its saved order, not the sorted or searched one, so a device keeps
     // its colour while searching or when another is made a favourite.
     val colours = remember(devices) { deviceAvatarColors(devices) }
     val focusManager = LocalFocusManager.current
     LazyColumn(
+        state = listState,
         modifier = Modifier.widthIn(max = 720.dp).fillMaxSize().padding(contentPadding)
             // Android 8 focused the search field as the list opened, and again on every return
             // from a session, as though it had been tapped.
@@ -1382,15 +1422,28 @@ internal fun DeviceList(
         // Nothing to search in an empty list, and a field there invited typing an address into
         // it, where nothing connects. Kept while a search is typed, so it can still be cleared.
         if (devices.isNotEmpty() || searchQuery.isNotEmpty()) item(key = "device-list-search") {
-            DeviceSearchField(searchQuery, onSearchQueryChange, onSearch = { focusManager.clearFocus() })
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Box(Modifier.weight(1f)) {
+                    DeviceSearchField(searchQuery, onSearchQueryChange, onSearch = { focusManager.clearFocus() })
+                }
+                if (devices.isNotEmpty()) DeviceFilterMenu(filter, onFilterChange)
+            }
+        }
+        if (filtered && devices.isNotEmpty()) item(key = "device-list-filter") {
+            InputChip(selected = true, onClick = { onFilterChange(DeviceFilter.ALL) },
+                label = { Text(stringResource(R.string.device_filter_active, stringResource(filter.label), visible.size)) },
+                trailingIcon = { Icon(Icons.Default.Close, stringResource(R.string.device_filter_clear)) },
+            )
         }
 
         if (visible.isEmpty()) {
             item(key = "device-list-empty") {
                 if (devices.isEmpty()) EmptyDeviceList(onAdd = onAdd, onPair = onPair)
-                else NoMatchingDevices(onClear = { onSearchQueryChange("") })
+                else NoMatchingDevices(filtered, onClear = {
+                    if (filtered) onFilterChange(DeviceFilter.ALL) else onSearchQueryChange("")
+                })
             }
-        } else if (searchQuery.isNotBlank()) {
+        } else if (!filtered && searchQuery.isNotBlank()) {
             item(key = "device-list-section") {
                 Text(stringResource(R.string.release_search_section),
                     Modifier.padding(top = 4.dp).semantics { heading() },
@@ -1423,7 +1476,7 @@ internal fun DeviceList(
 
         // Setup help is for adding a device: after the devices once there are some, rather than
         // between the user and them on every visit, and under the empty list's buttons before.
-        if (searchQuery.isBlank()) item(key = "device-list-pairing") {
+        if (!hasHeading) item(key = "device-list-pairing") {
             WirelessDebuggingCard(
                 expanded = pairingHelpExpanded,
                 onExpandedChange = onPairingHelpExpandedChange,
@@ -1432,6 +1485,27 @@ internal fun DeviceList(
                 showPairButton = devices.isNotEmpty(),
                 modifier = Modifier.padding(top = if (devices.isEmpty()) 0.dp else 8.dp),
             )
+        }
+    }
+}
+
+@Composable
+private fun DeviceFilterMenu(current: DeviceFilter, onChange: (DeviceFilter) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    val focus = LocalFocusManager.current
+    Box {
+        IconButton(onClick = { focus.clearFocus(); expanded = true }) {
+            Icon(Icons.Default.FilterList, stringResource(R.string.device_filter_open))
+        }
+        DropdownMenu(expanded, onDismissRequest = { expanded = false }) {
+            for (choice in DeviceFilter.entries) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(choice.label)) },
+                    trailingIcon = { if (choice == current) Icon(Icons.Default.Check, null) },
+                    modifier = Modifier.testTag("device-filter-${choice.name}").semantics { selected = choice == current },
+                    onClick = { expanded = false; onChange(choice) },
+                )
+            }
         }
     }
 }
@@ -1554,7 +1628,7 @@ private fun SwipeToRemove(busy: Boolean, onRemove: () -> Unit, content: @Composa
 private const val SWIPE_REMOVE_GRACE_MS = 600L
 
 @Composable
-private fun NoMatchingDevices(onClear: () -> Unit) {
+private fun NoMatchingDevices(filtered: Boolean, onClear: () -> Unit) {
     Column(
         Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -1566,9 +1640,12 @@ private fun NoMatchingDevices(onClear: () -> Unit) {
         }
         Text(stringResource(R.string.release_no_matches_title),
             style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
-        Text(stringResource(R.string.device_list_no_matches), style = MaterialTheme.typography.bodyMedium,
+        Text(stringResource(if (filtered) R.string.device_filter_empty else R.string.device_list_no_matches),
+            style = MaterialTheme.typography.bodyMedium,
             textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        TextButton(onClick = onClear) { Text(stringResource(R.string.release_no_matches_action)) }
+        TextButton(onClick = onClear) {
+            Text(stringResource(if (filtered) R.string.device_filter_all else R.string.release_no_matches_action))
+        }
     }
 }
 
