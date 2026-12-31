@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Choose **USB gamepad (AOA)** to send one controller’s buttons, sticks, triggers and D-pad over a direct USB cable during Wi-Fi mirroring. The app checks that the cable leads to the mirrored device. [Setup instructions](README.md#usb-gamepad-aoa-in-the-source-build).
+
 ## 3.6.10
 
 ### Added

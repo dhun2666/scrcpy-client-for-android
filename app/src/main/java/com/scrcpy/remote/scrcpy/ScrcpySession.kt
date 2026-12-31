@@ -256,6 +256,9 @@ class ScrcpySession private constructor(
     @Throws(IOException::class)
     fun describeDevice(): String = adb.runShellCommand(com.scrcpy.remote.session.DeviceSpecs.COMMAND)
 
+    /** Compare in memory with the opened USB device before sending any accessory request. */
+    internal fun usbSerial(): String = adb.runShellCommand("getprop ro.serialno", 3_000L).trim()
+
     /** One file of an app bundle on its way to the device: its size, and how to read it. */
     class UploadPart(val size: Long, val open: () -> InputStream)
 

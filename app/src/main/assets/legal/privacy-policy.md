@@ -1,6 +1,6 @@
 # Privacy policy for {{APP}}
 
-Last updated: 27 December 2026
+Last updated: 31 December 2026
 
 {{APP}} is published by {{DEVELOPER}}. It shows the screen of another Android device that you own or are allowed to use, lets you control it, and moves files and text between the two. This policy explains what the app handles, where that information goes, and how to contact the developer: {{CONTACT}}.
 
@@ -21,7 +21,7 @@ Connections made through wireless debugging on Android 11 and newer are encrypte
 ## What the app handles
 
 - **Screen and sound.** The connected device's screen and, when you turn it on, its sound are streamed to this phone, shown and played, and kept only briefly in memory. The selected sound source may capture playback, the connected device's microphone, or call audio, where that device and Android allow it. Microphone and call sources capture sound from the connected device, not this phone. Use them only with authorization and any consent required by applicable law. Nothing is saved unless you take a screenshot or record.
-- **Your input.** Touches, keys, mouse and keyboard input, and text you type are sent to the connected device to be carried out there.
+- **Your input.** Touches, keys, gamepad, mouse and keyboard input, and text you type are sent to the connected device. If you choose USB gamepad (AOA), the app compares the USB and mirrored device serial numbers in memory before sending gamepad input over the cable. It does not save these serial numbers for gamepad use.
 - **Clipboard.** When "Sync clipboards automatically" is on for a device (it is by default), text copied on that device is placed on this phone's clipboard. This phone's clipboard is sent to the device only when you choose Paste, press Ctrl+V on a keyboard attached to this phone, or turn on "Send clipboard on return" (off by default, which skips clips marked sensitive). You can turn syncing off for each device. Live keyboard input and Draft Send also paste text through the connected device's clipboard, even when automatic clipboard syncing is off. This replaces its previous clipboard contents; the app does not restore them afterwards.
 - **Screenshots and recordings.** A screenshot or recording is written to the app's private storage first. It is kept only if you save it to a place you choose or share it with another app, and the unsaved copy is deleted when you discard it; screenshot copies are also deleted after 24 hours. Where you save or share it is up to you, and that place handles it under its own terms.
 - **Files and apps you send.** A file you send, or share to the app, is copied into the app's private storage and then to the connected device's Download folder. An app you install is copied there, installed and then deleted from the device's temporary folder. The copies on this phone are deleted when the transfer ends.

@@ -9,4 +9,18 @@
     <string name="gamepad_uhid_detail">Send buttons, sticks, triggers and the D-pad. If the other device lacks UHID support, use Send as keys.</string>
     <string name="gamepad_off">Off</string>
     <string name="gamepad_off_detail">Keep gamepad input on this device.</string>
+    <string name="gamepad_aoa">USB gamepad (AOA)</string>
+    <string name="gamepad_aoa_detail">Use one gamepad over a direct USB cable while mirroring over Wi-Fi. Requires a USB host and an AOAv2 target.</string>
+    <string name="gamepad_usb_target">Choose the mirrored device</string>
+    <string name="gamepad_usb_help">Connect the mirrored device directly to this controller by USB. After you allow access, the app checks that both connections have the same serial number.</string>
+    <string name="gamepad_usb_ssh">For USB through an SSH host, use Virtual gamepad (UHID). AOA requires a direct cable and a Wi-Fi mirror.</string>
+    <string name="gamepad_usb_empty">No USB devices found. Check the data cable and make sure this phone or tablet controls the USB connection.</string>
+    <string name="gamepad_usb_name">USB device %1$d · %2$04X/%3$04X</string>
+    <string name="gamepad_usb_refresh">Refresh USB devices</string>
+    <string name="gamepad_usb_connecting">Checking USB gamepad support…</string>
+    <string name="gamepad_usb_ready">USB gamepad ready. Use the first controller to play.</string>
+    <string name="gamepad_usb_permission">USB permission required. Gamepad forwarding is off.</string>
+    <string name="gamepad_usb_mismatch">Could not match the USB serial to the mirrored device. Gamepad forwarding is off.</string>
+    <string name="gamepad_usb_unsupported">This device does not support AOAv2. Try Virtual gamepad (UHID).</string>
+    <string name="gamepad_usb_failed">USB gamepad disconnected or unavailable. Check the cable and choose AOA again.</string>
 </resources>

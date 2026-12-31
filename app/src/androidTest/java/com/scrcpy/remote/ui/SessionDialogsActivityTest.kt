@@ -126,6 +126,10 @@ class SessionDialogsActivityTest {
             assertEquals(GamepadMode.KEYS, model.gamepadMode.value)
             openMore()
             compose.onNodeWithContentDescription(text(R.string.gamepad_title)).performScrollTo().performClick()
+            compose.onNodeWithText(text(R.string.gamepad_aoa)).performScrollTo().performClick()
+            compose.onNodeWithText(text(R.string.gamepad_usb_refresh)).performScrollTo().performClick()
+            assertEquals(GamepadMode.KEYS, model.gamepadMode.value)
+            compose.onNodeWithText(text(R.string.cancel)).performScrollTo().performClick()
             compose.onNodeWithText(text(R.string.gamepad_uhid)).performScrollTo().performClick()
             awaitMain("UHID selected") { model.gamepadMode.value == GamepadMode.UHID }
             compose.onNodeWithText(text(R.string.gamepad_heading)).assertDoesNotExist()

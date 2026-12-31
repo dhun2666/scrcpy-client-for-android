@@ -139,7 +139,18 @@ Connect a gamepad to the phone or tablet running this app. Start screen mirrorin
 | **Virtual gamepad (UHID)** | Up to four controllers with buttons, D-pad, both sticks and analog triggers. |
 | **Off** | Gamepad forwarding stops. The keyboard and touch controls remain available. |
 
-The target must support UHID for virtual controllers. If a game does not recognize the controller, select **Send as keys**. Input Lock disconnects virtual controllers until you unlock. Switching apps releases held controls. Camera sessions do not offer gamepad input. Rumble and direct USB accessory mode (AOA) are unsupported.
+If a game sees a keyboard, choose **Virtual gamepad (UHID)**. This works over Wi-Fi and SSH when the target supports UHID. Input Lock disconnects virtual controllers until you unlock. Switching apps releases held controls. Camera sessions and rumble are unsupported.
+
+#### USB gamepad (AOA) in the source build
+
+The 3.6.10 download offers the three modes above. The source build also supports one gamepad over a direct USB cable using [Android Open Accessory 2.0](https://source.android.com/docs/core/interaction/accessories/aoa2#hid-support).
+
+1. Start a Wi-Fi mirror. Connect a gamepad to the controller phone or tablet, for example over Bluetooth.
+2. Connect the mirrored device directly to the controller with a USB data cable. The controller must act as the USB host. If the cable runs to an SSH computer, use UHID instead.
+3. Choose **More controls → Input → Gamepad → USB gamepad (AOA)**. Select the mirrored device and allow USB access. The app checks that the USB and Wi-Fi serial numbers match before registering the gamepad.
+4. Wait for **USB gamepad ready** and use the gamepad. The first active controller gets the USB slot. The picture and sound still travel over Wi-Fi.
+
+If the target hides its serial number or lacks AOAv2, use UHID. Input Lock, leaving the app, losing the USB connection or ending the session turns AOA off. Select AOA again to reconnect.
 
 ### Troubleshooting
 

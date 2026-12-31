@@ -6,7 +6,11 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.roundToInt
 
-enum class GamepadMode { KEYS, UHID, OFF }
+enum class GamepadMode {
+    KEYS, UHID, AOA, OFF;
+
+    val usesHid get() = this == UHID || this == AOA
+}
 
 internal data class GamepadAxes(
     val x: Float = 0f, val y: Float = 0f, val z: Float = 0f, val rz: Float = 0f,
@@ -14,8 +18,24 @@ internal data class GamepadAxes(
     val hatX: Float = 0f, val hatY: Float = 0f,
 )
 
-/** Main-thread owner of virtual controllers for one scrcpy connection. No physical IDs go on the wire. */
-internal class GamepadForwarder(private val send: (ControlMessage) -> Boolean) {
+/** Main-thread owner of gamepad state. USB has one pre-registered HID, UHID creates one per pad. */
+internal class GamepadForwarder private constructor(
+    private val create: (Int) -> Boolean,
+    private val report: (Int, ByteArray, Boolean) -> Boolean,
+    private val destroy: (Int) -> Unit,
+    private val capacity: Int,
+) {
+    constructor(send: (ControlMessage) -> Boolean) : this(
+        { id -> send(ControlMessage.UhidCreate(id, "$NAME $id", DESCRIPTOR)) },
+        { id, data, motion -> send(ControlMessage.UhidInput(id, data, motion)) },
+        { id -> send(ControlMessage.UhidDestroy(id)) },
+        MAX_PADS,
+    )
+
+    constructor(usb: UsbGamepadQueue) : this(
+        { true }, { _, data, motion -> usb.offer(data, motion) }, {}, 1,
+    )
+
     private class Pad(val id: Int) {
         var buttons = 0
         var axes = GamepadAxes()
@@ -38,9 +58,9 @@ internal class GamepadForwarder(private val send: (ControlMessage) -> Boolean) {
     private val pads = mutableMapOf<Int, Pad>()
 
     fun attach(device: Int) {
-        if (device in pads || pads.size >= MAX_PADS) return
-        val id = (1..MAX_PADS).first { candidate -> pads.values.none { it.id == candidate } }
-        if (send(ControlMessage.UhidCreate(id, "$NAME $id", DESCRIPTOR))) pads[device] = Pad(id)
+        if (device in pads || pads.size >= capacity) return
+        val id = (1..capacity).first { candidate -> pads.values.none { it.id == candidate } }
+        if (create(id)) pads[device] = Pad(id)
     }
 
     fun button(device: Int, code: Int, down: Boolean) {
@@ -67,6 +87,7 @@ internal class GamepadForwarder(private val send: (ControlMessage) -> Boolean) {
     }
 
     fun move(device: Int, axes: GamepadAxes) {
+        if (capacity == 1 && device !in pads && axes == GamepadAxes()) return
         attach(device)
         val pad = pads[device] ?: return
         pad.axes = axes
@@ -78,7 +99,7 @@ internal class GamepadForwarder(private val send: (ControlMessage) -> Boolean) {
         if (next.contentEquals(pad.last)) return
         // Only replace pure stick motion in the transport queue. Preserve button, hat and trigger edges.
         val motion = (8..12).all { next[it] == pad.last[it] }
-        if (send(ControlMessage.UhidInput(pad.id, next, motion))) pad.last = next
+        if (report(pad.id, next, motion)) pad.last = next
     }
 
     fun releaseAll() {
@@ -91,8 +112,8 @@ internal class GamepadForwarder(private val send: (ControlMessage) -> Boolean) {
 
     fun remove(device: Int) {
         val pad = pads.remove(device) ?: return
-        if (!pad.last.contentEquals(NEUTRAL)) send(ControlMessage.UhidInput(pad.id, NEUTRAL))
-        send(ControlMessage.UhidDestroy(pad.id))
+        if (!pad.last.contentEquals(NEUTRAL)) report(pad.id, NEUTRAL, false)
+        destroy(pad.id)
     }
 
     fun close() = pads.keys.toList().forEach(::remove)
@@ -105,6 +126,8 @@ internal class GamepadForwarder(private val send: (ControlMessage) -> Boolean) {
         private const val LEFT = 18
         private const val RIGHT = 19
         private val NEUTRAL = ByteArray(13)
+        fun descriptor() = DESCRIPTOR.copyOf()
+        fun neutral() = NEUTRAL.copyOf()
         private val HAT = byteArrayOf(8, 1, 2, 7, 0, 3, 6, 5, 4)
 
         private fun hat(value: Float) = when {

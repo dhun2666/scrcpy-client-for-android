@@ -70,9 +70,9 @@ class LegalDocumentsTest {
             .replace(Regex("<[^>]+>"), "")
         val disclosures = policy.lineSequence().filter {
             it.startsWith("Last updated:") || it.startsWith("- **Screen and sound.") ||
-                it.startsWith("- **Clipboard.")
+                it.startsWith("- **Clipboard.") || it.startsWith("- **Your input.")
         }.toList()
-        assertEquals(3, disclosures.size)
+        assertEquals(4, disclosures.size)
         disclosures.forEach { line ->
             val plain = line.removePrefix("- ").replace("**", "")
             assertTrue("Web policy is missing: $plain", web.contains(plain))
