@@ -2,14 +2,11 @@
 
 Mirror and control one Android device from another. Install Scrcpy Android on the **controller**, the phone or tablet you hold. The **target** is the Android device whose screen you want to see.
 
-**[Download the v3.6.5 APK](https://github.com/dhun2666/scrcpy-client-for-android/releases/download/v3.6.5/scrcpy-client-for-android-v3.6.5-universal.apk)** · [SHA-256 checksum](https://github.com/dhun2666/scrcpy-client-for-android/releases/download/v3.6.5/scrcpy-client-for-android-v3.6.5-universal.apk.sha256) · [Release notes](https://github.com/dhun2666/scrcpy-client-for-android/releases/tag/v3.6.5)
+**[Download Scrcpy Android 3.6.10](https://github.com/dhun2666/scrcpy-client-for-android/releases/download/v3.6.10/scrcpy-client-for-android-v3.6.10-universal.apk)** · [SHA-256 checksum](https://github.com/dhun2666/scrcpy-client-for-android/releases/download/v3.6.10/scrcpy-client-for-android-v3.6.10-universal.apk.sha256) · [Release notes](https://github.com/dhun2666/scrcpy-client-for-android/releases/tag/v3.6.10)
 
-Install the universal APK on a controller running Android 8.0 or later. It uses the same development signing key as the public 3.6.2 APK and the 3.6.4 SSH preview, so you can update either installation in place.
+Install the universal APK (build 98) on the **controller** running Android 8.0 or later. This optimized sideload build uses the same development signing key as earlier public APKs. Install it over your existing copy to keep your saved devices and settings.
 
-| Version | What you can use | How to get it |
-| --- | --- | --- |
-| **3.6.5** · build 93 | Wireless debugging and USB mirroring through an SSH host | Install the APK above |
-| **3.6.10** · build 98 | Also includes [saved-device filters](#find-a-saved-device), [saved SSH computers and live USB search](#ssh-picker-tools), and [virtual gamepads](#use-a-gamepad) | [Build from `main`](#build-variants) · [Changelog](CHANGELOG.md#3610) |
+**New in [3.6.10](CHANGELOG.md#3610)** · [Filter saved devices](#find-a-saved-device) by favorites or settings, or paste a `scrcpy://` link into search to find a profile without connecting. After a save, the list shows the device and keeps any filters that still match.
 
 ## Quick start
 
@@ -33,8 +30,9 @@ Install the universal APK on a controller running Android 8.0 or later. It uses 
 ## Highlights
 
 - **Connect over Wi-Fi** with a QR code or six-digit code on Android 11+. The client can rediscover the connection port using mDNS. Legacy ADB over TCP is also available.
+- **Connect through a computer** with [USB over SSH](#mirror-a-usb-device-through-a-mac-mini-over-ssh). [Save a computer](#ssh-picker-tools), search for a USB device by model or serial and show only devices that are ready.
 - **Mirror a screen or camera** with picture-in-picture, up to 8× zoom, virtual displays and Adaptive Desktop. Video options include H.264, H.265, AV1, VP8 and VP9, depending on device support.
-- **Control the other device** with touch, Precision Pad, Live Keyboard, a physical keyboard or a mouse. Use Input Lock for viewing only. Clipboard synchronization is optional.
+- **Control the other device** with touch, Precision Pad, Live Keyboard, a physical keyboard, a mouse or a [gamepad](#use-a-gamepad). Use Input Lock for viewing only. Clipboard synchronization is optional.
 - **Listen and record** with device audio, playback capture or microphone sources where supported. Choose Opus, AAC, FLAC or raw PCM. Save PNG screenshots and MP4 recordings with AAC audio.
 - **Adjust Picture & sound** during a session. The client reconnects with the new codec or audio source and can roll back if the encoder rejects the change.
 - **Send files and install apps** from APKs or split bundles. Export device profiles, preview conflicts before importing, and restore a previous backup.
@@ -80,7 +78,7 @@ Only connect to devices you own or are explicitly authorized to control on a tru
 
 ### Find a saved device
 
-In **3.6.10**, tap the filter beside **Search devices**. The number beside the selected group shows how many profiles match your search. Tap the group to clear the filter and keep your search text.
+Tap the filter beside **Search devices**. The number beside the selected group shows how many profiles match your search. Tap the group to clear the filter and keep your search text.
 
 | Filter | Profiles shown |
 | --- | --- |
@@ -107,8 +105,6 @@ Use this when the Android device stays plugged into a computer. The controller n
 
 #### SSH picker tools
 
-These controls are available in **3.6.10**. On **3.6.5**, enter the connection fields separately and tap **Refresh** after plugging in or approving a device.
-
 - **Fill SSH details** splits `user@host:2222`, `host:2222` or `ssh://user@[2001:db8::1]:2222` into fields for review. Omitted usernames and ports keep their current values. Enter passwords only on the sign-in screen. **Clear form** resets the fields and keeps saved computers and trusted keys.
 - **Save this computer** in the USB picker stores up to eight combinations of address, port and username on this controller. Open **Connect via SSH → Saved computers** to reuse one. You still check the host key and sign in. Profile exports exclude SSH accounts.
 - **Nicknames** help distinguish accounts. Tap the pencil beside an entry, enter a name such as **Studio Mac**, then tap **Save**. Save a blank nickname to remove it. Search multiple accounts by nickname, host, port or username. The trash icon removes the saved entry after confirmation and keeps the trusted host key.
@@ -131,11 +127,11 @@ On reconnect, the app looks for the same USB serial and stops if that choice is 
 
 If you turn Wireless debugging off and on, the connection port can change. The app tries to rediscover it over mDNS for saved ports other than `5555`. If discovery fails, update the port in the saved device to match the target’s **Wireless debugging** screen.
 
-**In the 3.6.10 preview**, you can paste the target’s address and port together in the **IP address** field in either form. Tap **Fill address and port**, review both values, then tap **Pair** or **Save**. For IPv6, put brackets around the address, as in `[2001:db8::1]:43123`.
+You can paste the target’s address and port together in the **IP address** field in either form. Tap **Fill address and port**, review both values, then tap **Pair** or **Save**. For IPv6, put brackets around the address, as in `[2001:db8::1]:43123`.
 
 ### Use a gamepad
 
-In the 3.6.10 preview, connect a gamepad to the phone or tablet running this app. Start screen mirroring over Wi-Fi or SSH, open **More controls → Input → Gamepad**, and choose a mode for this session.
+Connect a gamepad to the phone or tablet running this app. Start screen mirroring over Wi-Fi or SSH, open **More controls → Input → Gamepad**, and choose a mode for this session.
 
 | Mode | What reaches the mirrored device |
 |---|---|
@@ -147,8 +143,8 @@ The target must support UHID for virtual controllers. If a game does not recogni
 
 ### Troubleshooting
 
-- **A saved device is missing.** In 3.6.10, select **All devices** and clear the search field. For a pasted link, check both the host and port. A link without a port uses `5555`.
-- **A USB device is missing.** On 3.6.10, clear USB search and turn off **Ready only**. On the computer, run `adb devices -l` and check that the target has status `device`. Unlock the target to approve debugging if prompted.
+- **A saved device is missing.** Select **All devices** and clear the search field. For a pasted link, check both the host and port. A link without a port uses `5555`.
+- **A USB device is missing.** Clear USB search and turn off **Ready only**. On the computer, run `adb devices -l` and check that the target has status `device`. Unlock the target to approve debugging if prompted.
 - **Pairing succeeds but connection fails.** Compare the saved port with **IP address & port** on the target’s main **Wireless debugging** screen. The temporary pairing port expires.
 - **A connection drops.** Run **Check connection** and follow the advice for the first failed step. Use **Copy diagnostic details** to include that step in a report.
 - **The screen stays black.** Unlock the target and try H.264 with **Most responsive**. If only one app is blank, it may block screen capture.
@@ -174,7 +170,7 @@ Connect to `<device-ip>:5555` and accept the **Allow USB debugging** prompt on t
 
 Opening a `scrcpy://` link in Android shows a confirmation dialog. Review the destination and any session options before connecting. Saved profiles stay unchanged.
 
-In 3.6.10 you can also [paste the link into search](#find-a-saved-device) to find matching profiles without starting a connection.
+You can also [paste the link into search](#find-a-saved-device) to find matching profiles without starting a connection.
 
 ```text
 scrcpy://192.168.1.20:5555
@@ -263,7 +259,7 @@ On Windows PowerShell:
 
 ### Build Variants
 
-For the **3.6.10** preview, follow the [prerequisites](#prerequisites) and run `./gradlew :app:assembleLocalRelease -PabiSplits=false` from the repository root. On Windows, use `.\gradlew.bat :app:assembleLocalRelease -PabiSplits=false`. The universal APK is at `app/build/outputs/apk/localRelease/app-localRelease.apk`.
+To build the optimized APK yourself, follow the [prerequisites](#prerequisites) and run `./gradlew :app:assembleLocalRelease -PabiSplits=false` from the repository root. On Windows, use `.\gradlew.bat :app:assembleLocalRelease -PabiSplits=false`. The universal APK is at `app/build/outputs/apk/localRelease/app-localRelease.apk`.
 
 **Upgrading an existing installation** requires a matching signing key. A local build uses your own debug key. If it differs from the public APK’s key, use a separate device or emulator to keep your existing installation intact.
 
