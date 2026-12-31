@@ -1673,11 +1673,24 @@ private fun MirrorScreen(
         if (connected == null || inputState.locked || activeSettings?.camera != null) {
             LaunchedEffect(Unit) { showGamepads = false }
         } else {
-            GamepadDialog(gamepadMode, onSelect = {
-                viewModel.setGamepadMode(it)
-                showGamepads = false
-                compactRequests++
-            }, onDismiss = { showGamepads = false })
+            var pickUsb by remember(connected.sessionGeneration) { mutableStateOf(false) }
+            if (pickUsb) {
+                UsbGamepadDialog(viewModel.viaSsh, onSelect = {
+                    if (canUseSessionTools()) viewModel.connectUsbGamepad(it)
+                    showGamepads = false
+                    compactRequests++
+                }, onDismiss = { pickUsb = false })
+            } else {
+                GamepadDialog(gamepadMode, onSelect = {
+                    if (it == GamepadMode.AOA && gamepadMode != it) {
+                        pickUsb = true
+                    } else {
+                        if (it != GamepadMode.AOA) viewModel.setGamepadMode(it)
+                        showGamepads = false
+                        compactRequests++
+                    }
+                }, onDismiss = { showGamepads = false })
+            }
         }
     }
     if (showStreamChoices) {

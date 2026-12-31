@@ -1219,7 +1219,7 @@ private fun InputControls(
             if (enable) onCollapse()
         }
         PanelTile(Icons.Default.SportsEsports, stringResource(R.string.gamepad_title),
-            active = actions.gamepadMode == GamepadMode.UHID,
+            active = actions.gamepadMode.usesHid,
             state = stringResource(actions.gamepadMode.label), enabled = enabled) {
             onInteraction()
             actions.onGamepadSettings()

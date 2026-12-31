@@ -6,6 +6,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.hardware.usb.UsbDevice
 import android.net.ConnectivityManager
 import android.net.Network
 import android.os.SystemClock
@@ -286,11 +287,15 @@ class MirrorViewModel @JvmOverloads constructor(
     val inputState = _inputState.asStateFlow()
 
     private val gamepads = GamepadForwarder { input.send(it) }
+    private var usbJob: Job? = null
+    private var usbPads: GamepadForwarder? = null
     private val _gamepadMode = kotlinx.coroutines.flow.MutableStateFlow(
         savedState.get<GamepadMode>(STATE_GAMEPAD_MODE) ?: GamepadMode.KEYS)
     val gamepadMode = _gamepadMode.asStateFlow()
 
     fun setGamepadMode(mode: GamepadMode) {
+        require(mode != GamepadMode.AOA) // USB requires explicit selection and a live matching device.
+        stopUsbGamepad()
         if (mode == _gamepadMode.value) return
         releaseHeldKeys()
         gamepads.close()
@@ -298,17 +303,73 @@ class MirrorViewModel @JvmOverloads constructor(
         _gamepadMode.value = mode
     }
 
+    private val allowsGamepads: Boolean
+        get() = visible && _state.value is MirrorUiState.Connected && !cameraSession && !input.state.locked
+
+    internal fun connectUsbGamepad(device: UsbDevice) {
+        val owner = session ?: return
+        if (!allowsGamepads || viaSsh) return
+        // Never fall back to generating keys while requesting permission or on failure.
+        setGamepadMode(GamepadMode.OFF)
+        showNotice(getApplication<Application>().getString(R.string.gamepad_usb_connecting))
+        val job = viewModelScope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
+            try {
+                UsbGamepad.connect(getApplication(), device, owner::usbSerial) { queue ->
+                    if (!allowsGamepads || owner !== session) throw CancellationException()
+                    usbPads = GamepadForwarder(queue)
+                    _gamepadMode.value = GamepadMode.AOA
+                    showNotice(getApplication<Application>().getString(R.string.gamepad_usb_ready))
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                if (!isActive || owner !== session) return@launch
+                val message = when (error) {
+                    is UsbGamepad.PermissionDenied, is SecurityException -> R.string.gamepad_usb_permission
+                    is AoaGamepad.WrongDevice -> R.string.gamepad_usb_mismatch
+                    is AoaGamepad.Unsupported -> R.string.gamepad_usb_unsupported
+                    else -> R.string.gamepad_usb_failed
+                }
+                showNotice(getApplication<Application>().getString(message))
+            } finally {
+                if (usbJob === coroutineContext[Job]) clearUsbGamepad()
+            }
+        }
+        usbJob = job
+        job.start()
+    }
+
+    private fun stopUsbGamepad() {
+        val job = usbJob
+        clearUsbGamepad()
+        job?.cancel()
+    }
+
+    private fun clearUsbGamepad() {
+        usbJob = null
+        usbPads = null
+        // The worker releases and unregisters the HID in finally, including on cancellation.
+        if (_gamepadMode.value == GamepadMode.AOA) _gamepadMode.value = GamepadMode.OFF
+    }
+
     internal val liveGamepads: GamepadForwarder?
-        get() = gamepads.takeIf {
-            _gamepadMode.value == GamepadMode.UHID && visible && _state.value is MirrorUiState.Connected &&
-                !cameraSession && !input.state.locked
+        get() = if (!allowsGamepads) null else when (_gamepadMode.value) {
+            GamepadMode.UHID -> gamepads
+            GamepadMode.AOA -> usbPads
+            else -> null
         }
 
-    internal fun removeGamepad(deviceId: Int) = gamepads.remove(deviceId)
+    internal fun removeGamepad(deviceId: Int) {
+        gamepads.remove(deviceId)
+        usbPads?.remove(deviceId)
+    }
 
     fun setInputLocked(locked: Boolean) {
         // Destroy before locking. Once locked, the input gate rejects all UHID frames.
-        if (locked) gamepads.close()
+        if (locked) {
+            stopUsbGamepad()
+            gamepads.close()
+        }
         val current = _state.value as? MirrorUiState.Connected
         input.setLocked(locked, current?.videoWidth ?: 0, current?.videoHeight ?: 0)
         savedState[STATE_INPUT_LOCKED] = locked
@@ -1154,6 +1215,7 @@ class MirrorViewModel @JvmOverloads constructor(
             // directly, which has no visibility guard of its own.
             releaseHeldKeys()
             gamepads.close()
+            stopUsbGamepad()
             recoveryJob?.cancel()
             recoveryJob = null
             // Cancelling a manual retry's discovery leaves its "Connecting" behind with no work
@@ -1281,6 +1343,7 @@ class MirrorViewModel @JvmOverloads constructor(
     fun releaseHeldKeys() {
         input.releaseKeys()
         gamepads.releaseAll()
+        usbPads?.releaseAll()
     }
 
     /** Whether a mouse Back/Forward button press would actually be forwarded by [sendMouseButton]. */
@@ -3167,6 +3230,7 @@ class MirrorViewModel @JvmOverloads constructor(
             return
         }
         val application = getApplication<Application>()
+        stopUsbGamepad()
         stateBeforeRetry = _state.value
         _failureReport.value = null
         _state.value = MirrorUiState.Connecting(
@@ -3446,6 +3510,7 @@ class MirrorViewModel @JvmOverloads constructor(
             releasePointers(current.videoWidth, current.videoHeight)
         }
         gamepads.close()
+        stopUsbGamepad()
         val oldSession = session
         val oldVideo = video
         val oldAudio = audio

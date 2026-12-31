@@ -71,6 +71,28 @@ class DeviceCaptureDialogsLayoutTest {
     }
 
     @Test
+    fun usbPickerCanRefreshAndCancelWithLargeText() {
+        var dismissed = false
+        renderInConstrainedWindow(text(R.string.gamepad_usb_help)) {
+            UsbGamepadDialog(false, onSelect = { error("No device was chosen") }, onDismiss = { dismissed = true })
+        }
+        compose.onNodeWithText(text(R.string.gamepad_usb_refresh)).performScrollTo().assertIsDisplayed()
+            .performTouchInput { click() }
+        compose.onNodeWithText(text(R.string.cancel)).performScrollTo().assertIsDisplayed()
+            .performTouchInput { click() }
+        compose.runOnIdle { assertTrue(dismissed) }
+    }
+
+    @Test
+    fun sshExplainsWhyDirectUsbIsUnavailable() {
+        renderInConstrainedWindow(text(R.string.gamepad_usb_ssh)) {
+            UsbGamepadDialog(true, onSelect = { error("No USB via SSH") }, onDismiss = {})
+        }
+        compose.onNodeWithText(text(R.string.gamepad_usb_refresh)).assertDoesNotExist()
+        compose.onNodeWithText(text(R.string.cancel)).performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
     fun cameraChoicesRemainTouchableInShortLargeTextWindow() {
         var chosen: CameraCapture? = null
         var selections = 0

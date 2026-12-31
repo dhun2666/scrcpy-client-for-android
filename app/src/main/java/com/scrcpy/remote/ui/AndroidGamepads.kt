@@ -17,6 +17,8 @@ internal class AndroidGamepads(private val model: MirrorViewModel) : InputManage
         (device.supportsSource(InputDevice.SOURCE_GAMEPAD) || device.supportsSource(InputDevice.SOURCE_JOYSTICK))
 
     fun attachConnected() {
+        // For AOA, let the first controller actually used own the single USB slot.
+        if (model.gamepadMode.value != GamepadMode.UHID) return
         val pads = model.liveGamepads ?: return
         for (id in InputDevice.getDeviceIds()) {
             if (InputDevice.getDevice(id)?.let(::controller) == true) pads.attach(id)
@@ -24,11 +26,12 @@ internal class AndroidGamepads(private val model: MirrorViewModel) : InputManage
     }
 
     override fun onInputDeviceAdded(deviceId: Int) {
-        if (InputDevice.getDevice(deviceId)?.let(::controller) == true) model.liveGamepads?.attach(deviceId)
+        if (model.gamepadMode.value == GamepadMode.UHID &&
+            InputDevice.getDevice(deviceId)?.let(::controller) == true) model.liveGamepads?.attach(deviceId)
     }
 
     override fun onInputDeviceChanged(deviceId: Int) {
-        if (InputDevice.getDevice(deviceId)?.let(::controller) == true) model.liveGamepads?.attach(deviceId)
+        if (InputDevice.getDevice(deviceId)?.let(::controller) == true) onInputDeviceAdded(deviceId)
         else model.removeGamepad(deviceId)
     }
 
@@ -39,7 +42,7 @@ internal class AndroidGamepads(private val model: MirrorViewModel) : InputManage
         val mode = model.gamepadMode.value
         if (mode == GamepadMode.KEYS || !isGamepadKey(event)) return false
         if (!remote) return false
-        if (mode == GamepadMode.UHID && event.device?.name?.startsWith(GamepadForwarder.NAME) != true) {
+        if (mode.usesHid && event.device?.name?.startsWith(GamepadForwarder.NAME) != true) {
             val pads = model.liveGamepads ?: return true
             when (event.action) {
                 KeyEvent.ACTION_DOWN -> if (event.repeatCount == 0) pads.button(event.deviceId, event.keyCode, true)
